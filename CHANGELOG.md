@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
+> Prerelease for every Minecraft line (26.10, 26.20, 26.30, 26.40, 26.50, 26.60). Install the variant for your line, for example `lip install github.com/wo55555/OptiPiston#client_mc26_60@0.4.1`. The configuration gains `piston.interruptMode`; existing files keep working and default to `Batch`. The C API v1 is unchanged. All six lines have been built, passed unit tests, and been tested in game on 0.4.1.
+
+### Added
+
+- A `piston.interruptMode` option (`Batch` default, or `Block`) and `/optipiston piston interrupt batch|block` command to choose whether interrupting an unfinished push in `Corner` mode finishes the entire previous push or only the re-pushed block.
+
+### Changed
+
+- In `Corner` redirect mode (default), a block pushed again mid-push now interrupts the unfinished earlier animation and starts the new animation immediately instead of playing a delayed corner tail. `Diagonal` mode is unchanged.
+
+### Fixed
+
+- Fixed normal 4-game-tick piston cycles (including 1-tick client clock-boundary jitter) being falsely interrupted or snapping near completion; interruption now triggers only on genuine early mid-push cut-ins.
+- Fixed pushed blocks occasionally disappearing or double-rendering during rapid re-pushes.
+- Fixed a crash when loading worlds containing non-moving block actors on 26.10–26.50 with moving-block lighting enabled.
+
 ## [0.4.0] - 2026-11-22
 
 > Prerelease for every Minecraft line (26.10, 26.20, 26.30, 26.40, 26.50, 26.60). Install the variant for your line, for example `lip install github.com/wo55555/OptiPiston#client_mc26_50@0.4.0`. The configuration gains `piston.range` and `worldSpeed.normalMovement`; existing files keep working and get the defaults. The C API v1 is unchanged. All six lines have been built, passed unit tests, and tested in game (including RTX moving-block lighting).
@@ -156,7 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Singleplayer world speed with optional audio and particle scaling.
 - `/optipiston` client command and a C API for Playback's replay clock.
 
-[Unreleased]: https://github.com/wo55555/OptiPiston/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/wo55555/OptiPiston/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/wo55555/OptiPiston/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/wo55555/OptiPiston/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/wo55555/OptiPiston/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wo55555/OptiPiston/compare/v0.3.0...v0.3.1

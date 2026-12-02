@@ -7683,7 +7683,10 @@ LL_TYPE_INSTANCE_HOOK(
     ::BlockSource&       region
 ) {
     origin(data, region);
-    if (region.getLevel().isClientSide()) noteCarriedLight(*this, region);
+    // MovingBlockActor::_onUpdatePacket folds with BlockActor::_onUpdatePacket on 26.10-26.50.
+    if (mType == ::BlockActorType::MovingBlock && region.getLevel().isClientSide()) {
+        noteCarriedLight(*this, region);
+    }
 }
 #endif
 

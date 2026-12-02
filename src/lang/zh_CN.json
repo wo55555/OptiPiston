@@ -9,6 +9,7 @@
                 "duration": "活塞动画时长：{}gt",
                 "durationRange": "时长必须在 {} 到 {} gt 之间",
                 "redirect": "改向方式：{}",
+                "interrupt": "打断模式：{}",
                 "lighting": "移动方块光照：{}",
                 "range": "活塞优化范围：{}",
                 "rangeBlocks": "{} 格",
@@ -17,7 +18,11 @@
             },
             "redirect": {
                 "diagonal": "斜向移动",
-                "corner": "先加速到位，再直角拐弯"
+                "corner": "打断旧动画"
+            },
+            "interrupt": {
+                "batch": "整批替换",
+                "block": "单块替换"
             },
             "speed": {
                 "set": "请求的世界速度：{}x",
@@ -26,7 +31,7 @@
                 "blocked": "未生效：{}"
             },
             "status": {
-                "piston": "活塞动画{}，时长 {}gt，改向方式{}，移动方块光照{}，优化范围{}",
+                "piston": "活塞动画{}，时长 {}gt，改向方式{}，打断模式{}，移动方块光照{}，优化范围{}",
                 "world": "世界速度请求 {}x，实际 {}x（{}）",
                 "active": "已生效"
             }

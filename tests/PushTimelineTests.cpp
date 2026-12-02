@@ -403,3 +403,120 @@ TEST_CASE("early re-mesh only when the block landed, has no actor and little vis
     CHECK(corner.shouldRequestRemesh(104.6, 0.5));
     CHECK(corner.remeshRequested(104.6));
 }
+
+TEST_CASE("interrupting a landed animation enters landing and completes cleanly") {
+    for (bool actor : {false, true}) {
+        Scene scene(100, 4.0f, actor);
+        scene.runUntilTick(101);
+        scene.land();
+        int64_t const cutTick = scene.tick;
+        scene.timeline.interruptVisual(cutTick);
+        scene.segment = scene.timeline.segment();
+        CHECK(scene.timeline.segment().from == doctest::Approx(scene.timeline.segment().to));
+        CHECK(scene.timeline.segment().length == 0.0);
+        CHECK(scene.timeline.segment().lifetime == doctest::Approx(1.0));
+        if (!actor) CHECK(scene.timeline.shouldRequestRemesh(scene.time, scene.latency + scene.dt));
+
+        scene.step();
+        if (!actor) CHECK(scene.timeline.state() == PushState::Landing);
+
+        scene.actorFrom = scene.frame + 6;
+        scene.runUntilTick(110);
+        CHECK(scene.timeline.state() == PushState::Done);
+        CHECK(scene.timeline.drawer(scene.frame) == PushDrawer::Mesh);
+        CHECK(scene.zeroFrames == 0);
+        CHECK(scene.mismatches == 0);
+    }
+
+    // Without early re-mesh, advancing past the clamped lifetime immediately triggers remesh on tick().
+    PushTimeline actorTimeline;
+    actorTimeline.start(1, makeSegment(100, 0.0f, 1.0f, 4.0f), true);
+    actorTimeline.blockLanded();
+    actorTimeline.interruptVisual(101);
+    CHECK(actorTimeline.segment().length == 0.0);
+    CHECK(actorTimeline.segment().lifetime == doctest::Approx(1.0));
+    CHECK_FALSE(actorTimeline.tick(101, 100.5));
+    CHECK(actorTimeline.tick(102, 101.0));
+    CHECK(actorTimeline.state() == PushState::Landing);
+}
+
+TEST_CASE("interrupting an unlanded animation holds end pose until landing then requests remesh") {
+    Scene scene(100, 4.0f, false);
+    scene.runUntilTick(101);
+    scene.timeline.interruptVisual(scene.tick);
+    scene.segment = scene.timeline.segment();
+    CHECK(scene.timeline.segment().from == doctest::Approx(scene.timeline.segment().to));
+    CHECK(scene.timeline.segment().length == 0.0);
+    CHECK(scene.timeline.segment().lifetime == doctest::Approx(1.0));
+
+    scene.runUntilTick(103);
+    CHECK(scene.timeline.state() == PushState::Animating);
+    CHECK(scene.timeline.drawer(scene.frame) == PushDrawer::Proxy);
+    CHECK(scene.timeline.awaitsLanding(scene.tick));
+    CHECK(scene.offset() == doctest::Approx(0.0));
+    CHECK_FALSE(scene.timeline.meshSuppressed());
+
+    scene.land();
+    CHECK(scene.timeline.meshSuppressed());
+    CHECK(scene.timeline.shouldRequestRemesh(scene.time, scene.latency + scene.dt));
+    scene.step();
+    CHECK(scene.timeline.state() == PushState::Landing);
+
+    scene.runUntilTick(110);
+    CHECK(scene.timeline.state() == PushState::Done);
+    CHECK(scene.timeline.drawer(scene.frame) == PushDrawer::Mesh);
+    CHECK(scene.zeroFrames == 0);
+    CHECK(scene.mismatches == 0);
+
+    // Direct tick() after blockLanded() once the clamped lifetime has elapsed requests remesh immediately.
+    PushTimeline unlanded;
+    unlanded.start(2, makeSegment(100, 0.0f, 1.0f, 4.0f), false);
+    unlanded.interruptVisual(101);
+    CHECK_FALSE(unlanded.tick(102, 101.0));
+    CHECK(unlanded.awaitsLanding(102));
+    unlanded.blockLanded();
+    CHECK(unlanded.tick(103, 102.0));
+    CHECK(unlanded.state() == PushState::Landing);
+}
+
+TEST_CASE("interruptVisual is a no-op outside Animating") {
+    auto const checkUnchanged = [](Segment const& a, Segment const& b) {
+        CHECK(a.startTick == b.startTick);
+        CHECK(a.from == b.from);
+        CHECK(a.to == b.to);
+        CHECK(a.length == b.length);
+        CHECK(a.lifetime == b.lifetime);
+    };
+
+    // Landing
+    PushTimeline landing;
+    landing.start(1, makeSegment(100, 0.0f, 1.0f, 4.0f), true);
+    landing.blockLanded();
+    REQUIRE(landing.remeshRequested(103.5));
+    REQUIRE(landing.state() == PushState::Landing);
+    auto const landingSeg = landing.segment();
+    landing.interruptVisual(101);
+    CHECK(landing.state() == PushState::Landing);
+    checkUnchanged(landing.segment(), landingSeg);
+
+    // Handover
+    PushTimeline handover;
+    handover.start(2, makeSegment(100, 0.0f, 1.0f, 4.0f), true);
+    handover.blockLanded();
+    REQUIRE(handover.remeshRequested(103.5));
+    handover.meshCommitted(1, true);
+    handover.frameAdvanced(2);
+    REQUIRE(handover.state() == PushState::Handover);
+    auto const handoverSeg = handover.segment();
+    handover.interruptVisual(101);
+    CHECK(handover.state() == PushState::Handover);
+    checkUnchanged(handover.segment(), handoverSeg);
+
+    // Done
+    PushTimeline done;
+    REQUIRE(done.state() == PushState::Done);
+    auto const doneSeg = done.segment();
+    done.interruptVisual(101);
+    CHECK(done.state() == PushState::Done);
+    checkUnchanged(done.segment(), doneSeg);
+}

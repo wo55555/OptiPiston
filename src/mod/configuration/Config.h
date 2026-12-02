@@ -9,11 +9,12 @@
 namespace optipiston::configuration {
 
 struct PistonConfig {
-    bool               enabled             = true;
-    float              durationTicks       = 4.0f;
-    core::RedirectType redirectType        = core::RedirectType::Corner;
-    bool               movingBlockLighting = true;
-    std::optional<int> range               = core::DefaultPistonRange;
+    bool                               enabled             = true;
+    float                              durationTicks       = 4.0f;
+    core::RedirectType                 redirectType        = core::RedirectType::Corner;
+    std::optional<core::InterruptMode> interruptMode       = core::InterruptMode::Batch;
+    bool                               movingBlockLighting = true;
+    std::optional<int>                 range               = core::DefaultPistonRange;
 };
 
 struct WorldSpeedConfig {

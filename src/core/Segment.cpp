@@ -88,4 +88,25 @@ float pushPathProgress(PushPath const& path, double time) noexcept {
     return segmentValue(leg.segment, time - leg.delay);
 }
 
+double segmentVisualEnd(Segment const& segment) noexcept {
+    return static_cast<double>(segment.startTick) + std::max(segment.length, 0.0);
+}
+
+double pushPathVisualEnd(PushPath const& path) noexcept {
+    double end = 0.0;
+    for (auto const& leg : path) {
+        end = std::max(end, static_cast<double>(leg.segment.startTick) + leg.delay + std::max(leg.segment.length, 0.0));
+    }
+    return end;
+}
+
+bool shouldInterruptPush(int64_t oldStartTick, double oldVisualEnd, int64_t nextStartTick, bool oldLanded) noexcept {
+    constexpr int64_t kMinInterruptGapTicks = 2;
+    if (nextStartTick - oldStartTick < kMinInterruptGapTicks) return false;
+    double const remaining = oldVisualEnd - static_cast<double>(nextStartTick);
+    if (remaining <= 0.0) return false;
+    if (oldLanded && remaining <= 1.0) return false;
+    return true;
+}
+
 } // namespace optipiston::core

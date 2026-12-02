@@ -53,6 +53,8 @@ public:
     [[nodiscard]] bool visualEnded(double visualTime) noexcept;
     // A newer action picked the block up from this cell.
     void supersededBy(uint64_t newAction) noexcept;
+    // End the remaining animation immediately so the cell lands or snaps to its final pose.
+    void interruptVisual(int64_t tick) noexcept;
     void cleared() noexcept;
 
     // The visual ran out but the real block has not been seen in the cell.

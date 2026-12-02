@@ -397,3 +397,53 @@ TEST_CASE("presets step to neighbours and stop at the ends") {
     CHECK(previousPreset(presets, 0.1f) == 0.1f);
     CHECK(previousPreset(presets, 3.0f) == 2.0f);
 }
+
+TEST_CASE("segmentVisualEnd ignores extra landing lifetime") {
+    auto const shortSeg = makeSegment(100, 0.0f, 1.0f, 2.0f);
+    CHECK(shortSeg.lifetime == doctest::Approx(4.0));
+    CHECK(segmentVisualEnd(shortSeg) == doctest::Approx(102.0));
+
+    auto const fullSeg = makeSegment(100, 0.0f, 1.0f, 4.0f);
+    CHECK(segmentVisualEnd(fullSeg) == doctest::Approx(104.0));
+
+    Segment const zeroSeg{100, 0.0f, 1.0f, 0.0, 4.0};
+    CHECK(segmentVisualEnd(zeroSeg) == doctest::Approx(100.0));
+}
+
+TEST_CASE("pushPathVisualEnd returns latest visual end across legs") {
+    CHECK(pushPathVisualEnd({}) == doctest::Approx(0.0));
+
+    PushPath const single{
+        {makeSegment(100, 0.0f, 1.0f, 3.0f), {1, 0, 0}, 0.0}
+    };
+    CHECK(pushPathVisualEnd(single) == doctest::Approx(103.0));
+
+    PushPath const delayed{
+        {Segment{100, 0.0f, 1.0f, 1.0, 4.0}, {1, 0, 0}, 0.0},
+        {makeSegment(100, 0.0f, 1.0f, 4.0f), {0, 0, 1}, 1.5}
+    };
+    CHECK(pushPathVisualEnd(delayed) == doctest::Approx(105.5));
+}
+
+TEST_CASE("shouldInterruptPush respects 2gt window and visual completion") {
+    // duration = 4.0 (oldStart = 100, oldEnd = 104.0)
+    for (bool landed : {false, true}) {
+        CHECK_FALSE(shouldInterruptPush(100, 104.0, 100, landed));
+        CHECK_FALSE(shouldInterruptPush(100, 104.0, 101, landed));
+        CHECK(shouldInterruptPush(100, 104.0, 102, landed));
+        CHECK_FALSE(shouldInterruptPush(100, 104.0, 104, landed));
+        CHECK_FALSE(shouldInterruptPush(100, 104.0, 105, landed));
+    }
+    CHECK(shouldInterruptPush(100, 104.0, 103, false));
+    CHECK_FALSE(shouldInterruptPush(100, 104.0, 103, true));
+
+    // duration = 3.0 (oldStart = 100, oldEnd = 103.0)
+    CHECK(shouldInterruptPush(100, 103.0, 102, false));
+    CHECK_FALSE(shouldInterruptPush(100, 103.0, 102, true));
+    CHECK_FALSE(shouldInterruptPush(100, 103.0, 103, false));
+    CHECK_FALSE(shouldInterruptPush(100, 103.0, 103, true));
+
+    // duration = 2.0 (oldStart = 100, oldEnd = 102.0)
+    CHECK_FALSE(shouldInterruptPush(100, 102.0, 102, false));
+    CHECK_FALSE(shouldInterruptPush(100, 102.0, 102, true));
+}

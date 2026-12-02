@@ -378,6 +378,7 @@ using VisualSegment = Segment;
 struct ActionVisual {
     VisualSegment segment;
     ::BlockPos    facing;
+    bool          extending{true};
 };
 
 // Level ticks a finished cell keeps hiding the game's instance, and a new action searches its target cells.
@@ -387,12 +388,12 @@ constexpr int64_t kScanTicks      = 3;
 struct PistonVisual {
     uint64_t      action{};
     VisualSegment current;
+    bool          extending{true};
     // A truncated predecessor keeps drawing the arm until the new action's start tick.
     std::optional<VisualSegment> previous;
     // Tail of the push that carried this piston's body here, still playing when its own action starts.
+    uint64_t       bodyCarryAction{};
     core::PushPath bodyCarry;
-    double         headDelay{};
-    double         previousDelay{};
     // The body was pushed away while the arm still played; the arm went along and this entry no longer answers here.
     bool vacated{};
     // Last tick to search target cells, and the attached blocks copied on the piston's own thread for the renderer.
@@ -439,6 +440,7 @@ struct PushCell {
     OPTIPISTON_PROBE_DO(uint64_t probeGoneFrame{};)
     // What the census and the mesh view currently hold for this cell.
     uint8_t         traits{};
+    uint8_t         cleanSkips{};
     core::MeshCell  meshKind{core::MeshCell::None};
     core::PushState lastState{core::PushState::Done};
     OPTIPISTON_PROBE_DO(uint64_t probeStartFrame{};) // real frame count when its action started
@@ -456,6 +458,7 @@ struct ReplacedTail {
     uint64_t                  action{}; // the newer action
     CarryVisual               carry;
     core::PushPath            carried;
+    bool                      landed{};
 };
 using TailMap   = std::unordered_map<::BlockPos, ReplacedTail, BlockPosHash>;
 using ActionMap = std::unordered_map<uint64_t, ActionVisual>;
@@ -4122,8 +4125,8 @@ using core::segmentValue;
 
 // An interrupted predecessor keeps playing its remaining tail on top of the new action.
 float armValue(PistonVisual const& visual, double time) {
-    auto value = segmentValue(visual.current, time - visual.headDelay);
-    if (visual.previous) value += segmentValue(*visual.previous, time - visual.previousDelay) - visual.previous->to;
+    auto value = segmentValue(visual.current, time);
+    if (visual.previous) value += segmentValue(*visual.previous, time) - visual.previous->to;
     return std::clamp(value, 0.0f, 1.0f);
 }
 
@@ -4552,7 +4555,7 @@ void meshBuildStarted(::RenderChunkGeometry const* geometry) {
 }
 
 // Runs on the frame thread once the rebuilt geometry is live.
-void meshBuildCommitted(::RenderChunkGeometry const* geometry) {
+void meshBuildCommitted(::RenderChunkGeometry const* geometry, bool isBuilding = true) {
     OPTIPISTON_PERF_SCOPE(perf, MeshBuild);
     OPTIPISTON_PROBE_DO(probeMeshCommitted(geometry);)
     std::vector<::BlockPos> risky;
@@ -4586,7 +4589,7 @@ void meshBuildCommitted(::RenderChunkGeometry const* geometry) {
         gPendingWatch.store(!gPendingRemesh.empty(), std::memory_order_relaxed);
     }
 #if OPTIPISTON_MC >= 2651
-    if (gStagedWatch.load(std::memory_order_relaxed)) {
+    if (isBuilding && gStagedWatch.load(std::memory_order_relaxed)) {
         std::lock_guard const guard(gAnimMutex);
         noteStagedBuildLocked(geometry);
     }
@@ -4607,6 +4610,20 @@ void meshBuildCommitted(::RenderChunkGeometry const* geometry) {
     if (auto const found = gStaleMesh.find(geometry); found != gStaleMesh.end()) {
         staleSeen = std::move(found->second);
         gStaleMesh.erase(found);
+    }
+    if (!isBuilding) {
+        if (geometry && gCensus.any(core::TraitAwaiting)) {
+            bool again = false;
+            for (auto const& [cell, rec] : gCells) {
+                if (!rec.timeline.awaitingMesh() || !chunkHolds(origin, cell)) continue;
+                gPendingRemesh.push_back(cell);
+                again = true;
+                OPTIPISTON_PROBE_DO(gProbe.landReask.fetch_add(1, std::memory_order_relaxed);)
+            }
+            if (again) gPendingWatch.store(true, std::memory_order_relaxed);
+        }
+        flushLocked();
+        return;
     }
     auto const frame = gFrame.load(std::memory_order_relaxed);
     for (auto const& pos : released) {
@@ -4657,6 +4674,13 @@ void meshBuildCommitted(::RenderChunkGeometry const* geometry) {
             if (std::find(held.begin(), held.end(), cell) != held.end()) {
                 OPTIPISTON_PROBE_DO(gProbe.emptyHeld.fetch_add(1, std::memory_order_relaxed);
                                     probeEmptyAsk(cell, rec.action, false);)
+                continue;
+            }
+            if (rec.cleanSkips == 0) {
+                ++rec.cleanSkips;
+                gPendingRemesh.push_back(cell);
+                again = true;
+                OPTIPISTON_PROBE_DO(gProbe.landReask.fetch_add(1, std::memory_order_relaxed);)
                 continue;
             }
             rec.timeline.meshCommitted(frame, kCommitShows);
@@ -4718,10 +4742,12 @@ void startAction(
         auto const   tick     = startTick.value_or(now);
         float const  to       = extending ? 1.0f : 0.0f;
         auto const&  settings = core::pistonSettings();
+        auto const   redirect = settings.redirectType.load(std::memory_order_relaxed);
         PistonVisual visual{
             gNextAction++,
             core::makeSegment(tick, 1.0f - to, to, settings.durationTicks.load())
         };
+        visual.extending = extending;
         // The sweep that keeps the tick current is skipped while nothing is animating.
         gLastTick.store(now, std::memory_order_relaxed);
         visual.scanUntil = std::max(now, tick) + kScanTicks;
@@ -4737,17 +4763,23 @@ void startAction(
             bool const  running = core::segmentRunning(old.current, tick);
             // A piston cannot start the same direction twice, so this is a resent packet, not a new action.
             if (running && old.current.to == to) return;
-            // Chain policy: the old action's remaining tail plays on top of the new one.
-            if (running) {
-                visual.previous      = old.current;
-                visual.previousDelay = old.headDelay;
+            bool const nonOverlappingTail = static_cast<double>(tick) >= core::segmentVisualEnd(old.current);
+            // In Diagonal mode always blend; in Corner mode still preserve a non-overlapping tail
+            // so a normal 4gt extend-retract cycle finishes cleanly without snapping at T+4.
+            if (running && (redirect == core::RedirectType::Diagonal || nonOverlappingTail)) {
+                visual.previous = old.current;
             }
             endActionLocked(old.action);
         }
         // This piston's body may still be arriving from a push; its arm must follow that motion until it ends.
-        if (auto const body = gCells.find(pistonPos); body != gCells.end() && !body->second.timeline.superseded())
-            visual.bodyCarry = pushPathOf(body->second, body->second.corner);
-        gActionVisuals[visual.action] = {visual.current, facing};
+        if (auto const body = gCells.find(pistonPos); body != gCells.end() && !body->second.timeline.superseded()) {
+            auto const bodyState = body->second.timeline.state();
+            if (bodyState == PushState::Animating || bodyState == PushState::Landing) {
+                visual.bodyCarryAction = body->second.action;
+                visual.bodyCarry       = pushPathOf(body->second, body->second.corner);
+            }
+        }
+        gActionVisuals[visual.action] = {visual.current, facing, extending};
         gPistonVisuals[pistonPos]     = visual;
         bumpLocked();
         settleLocked(drop);
@@ -4772,7 +4804,7 @@ std::optional<float> armProgressIn(StateRef const& state, ::BlockPos const& pist
     if (it == state.pistons.end() || it->second.vacated) return std::nullopt;
     if (auto const action = state.actions.find(it->second.action); action != state.actions.end()) {
         auto const& facing    = action->second.facing;
-        bool const  extending = it->second.current.to > it->second.current.from;
+        bool const  extending = it->second.extending;
         auto const  frontPos  = extending ? pistonPos + facing + facing : pistonPos + facing;
         auto const  front     = state.cells.find(frontPos);
         if (front != state.cells.end() && front->second.action == it->second.action && front->second.corner
@@ -4780,8 +4812,7 @@ std::optional<float> armProgressIn(StateRef const& state, ::BlockPos const& pist
             // The head and front block use the same retimed push segment.
             auto const t     = time.get();
             auto       value = core::pushPathProgress(pushPathOf(front->second, true), t);
-            if (it->second.previous)
-                value += segmentValue(*it->second.previous, t - it->second.previousDelay) - it->second.previous->to;
+            if (it->second.previous) value += segmentValue(*it->second.previous, t) - it->second.previous->to;
             return std::clamp(value, 0.0f, 1.0f);
         }
     }
@@ -4815,6 +4846,7 @@ bool vanillaHiddenIn(
     StateRef const&   state,
     ::BlockPos const& cell,
     ::BlockPos const& movingPiston,
+    bool              movingExpanding,
     uint64_t          frame,
     bool              attached
 ) {
@@ -4832,18 +4864,23 @@ bool vanillaHiddenIn(
         return true;
     }
     if (rec.pistonPos != movingPiston) {
-        // An instance naming no tracked piston has no data yet; it is not another push of the cell.
-        if (state.pistons.find(movingPiston) != state.pistons.end()) {
+        // An instance with a zero piston position has not received its data yet; any other untracked piston is a
+        // different push.
+        if (movingPiston != ::BlockPos{0, 0, 0} || state.pistons.find(movingPiston) != state.pistons.end()) {
             OPTIPISTON_PROBE_DO(tProbeWhy = {1, rec.action, pistonAction(movingPiston), rec.timeline.state()};)
             return false;
         }
         OPTIPISTON_PROBE_DO(tProbeWhy = {5, rec.action, 0, rec.timeline.state()};)
     }
-    // The same cell can be entered again by a newer action of the piston; that instance is a new one.
+    // The same cell can be entered again by a newer action of the piston in the same direction;
+    // match planSnapshot's direction check so an opposite-direction instance is not unhidden without adoption.
     if (auto const piston = state.pistons.find(rec.pistonPos);
         piston != state.pistons.end() && piston->second.action != rec.action) {
-        OPTIPISTON_PROBE_DO(tProbeWhy = {2, rec.action, piston->second.action, rec.timeline.state()};)
-        return false;
+        auto const live = state.actions.find(piston->second.action);
+        if (live != state.actions.end() && live->second.extending == movingExpanding) {
+            OPTIPISTON_PROBE_DO(tProbeWhy = {2, rec.action, piston->second.action, rec.timeline.state()};)
+            return false;
+        }
     }
     bool const hidden = drawerOf(rec, frame) != PushDrawer::Vanilla;
     OPTIPISTON_PROBE_DO(if (!hidden) tProbeWhy = {3, rec.action, pistonAction(rec.pistonPos), rec.timeline.state()};)
@@ -5010,6 +5047,7 @@ SnapshotPlan planSnapshot(StateRef const& state, ::MovingBlockActor const& movin
     if (piston == state.pistons.end()) return plan;
     auto const live = state.actions.find(piston->second.action);
     if (live == state.actions.end()) return plan;
+    if (static_cast<bool>(moving.mPistonBlockExpanding) != live->second.extending) return plan;
     plan.action = piston->second.action;
     if (auto const known = state.cells.find(moving.mPosition.get());
         known != state.cells.end() && known->second.action == plan.action) {
@@ -5025,6 +5063,7 @@ SnapshotPlan planSnapshot(StateRef const& state, ::MovingBlockActor const& movin
         plan.kind     = SnapshotPlan::Kind::Follow;
         return plan;
     }
+    if (!carriesBlock(carriedMoving(moving))) return plan;
     plan.kind   = SnapshotPlan::Kind::Create;
     plan.visual = live->second;
     OPTIPISTON_PROBE_DO(plan.startFrame = piston->second.startFrame;)
@@ -5084,7 +5123,8 @@ void moveArmLocked(::BlockPos const& from, ::BlockPos const& to, std::string con
     if (auto const dst = gPistonVisuals.find(to); dst != gPistonVisuals.end() && !dst->second.vacated) return;
     PistonVisual moved = src->second;
     moved.attached.reset();
-    moved.scanUntil = 0;
+    moved.scanUntil       = 0;
+    moved.bodyCarryAction = 0;
     moved.bodyCarry.clear();
     src->second.vacated = true;
     OPTIPISTON_PROBE_DO(probeArmMoved(from, to, moved.action);)
@@ -5092,10 +5132,60 @@ void moveArmLocked(::BlockPos const& from, ::BlockPos const& to, std::string con
     bumpLocked();
 }
 
+// Caller holds gAnimMutex. Snaps the remaining motion of an interrupted action to its end pose.
+void interruptActionLocked(uint64_t interruptedAction, int64_t cutTick) {
+    bool changed = false;
+    if (auto const act = gActionVisuals.find(interruptedAction); act != gActionVisuals.end()) {
+        auto const elapsed = static_cast<double>(std::max<int64_t>(0, cutTick - act->second.segment.startTick));
+        if (act->second.segment.length > 0.0 || act->second.segment.lifetime > elapsed) {
+            act->second.segment.from     = act->second.segment.to;
+            act->second.segment.length   = 0.0;
+            act->second.segment.lifetime = std::min(act->second.segment.lifetime, elapsed);
+            changed                      = true;
+        }
+    }
+    for (auto& [pos, pv] : gPistonVisuals) {
+        if (pv.vacated) continue;
+        auto const elapsed = static_cast<double>(std::max<int64_t>(0, cutTick - pv.current.startTick));
+        if (pv.action == interruptedAction
+            && (pv.current.length > 0.0 || pv.current.lifetime > elapsed || pv.previous)) {
+            pv.current.from     = pv.current.to;
+            pv.current.length   = 0.0;
+            pv.current.lifetime = std::min(pv.current.lifetime, elapsed);
+            pv.previous.reset();
+            changed = true;
+        }
+        if (pv.bodyCarryAction == interruptedAction && !pv.bodyCarry.empty()) {
+            pv.bodyCarry.clear();
+            pv.bodyCarryAction = 0;
+            changed            = true;
+        }
+    }
+    for (auto& [pos, cell] : gCells) {
+        auto const state = cell.timeline.state();
+        if (cell.action != interruptedAction || cell.timeline.superseded()
+            || (state != PushState::Animating && state != PushState::Landing))
+            continue;
+        cell.visual.segment.from   = cell.visual.segment.to;
+        cell.visual.segment.length = 0.0;
+        cell.carry.reset();
+        cell.carried.clear();
+        cell.corner = false;
+        cell.timeline.interruptVisual(cutTick);
+        syncCellLocked(pos, cell, true);
+        changed = true;
+    }
+    std::erase_if(gReplacedTails, [interruptedAction](auto const& entry) {
+        return entry.second.carry.action == interruptedAction;
+    });
+    if (changed) bumpLocked();
+}
+
 // Caller holds gAnimMutex. Dropped if its action ended or its cell already has a proxy for this or a newer action.
 void commitProxyLocked(NewProxy& made, Graveyard& drop) {
     auto const existing = gCells.find(made.cell);
-    if (!gActionVisuals.contains(made.action) || (existing != gCells.end() && existing->second.action == made.action)) {
+    auto const liveAct  = gActionVisuals.find(made.action);
+    if (liveAct == gActionVisuals.end() || (existing != gCells.end() && existing->second.action == made.action)) {
         drop.push_back(std::move(made.proxy));
         return;
     }
@@ -5109,50 +5199,88 @@ void commitProxyLocked(NewProxy& made, Graveyard& drop) {
     rec.cell      = made.cell;
     rec.pistonPos = made.pistonPos;
     OPTIPISTON_PROBE_DO(rec.probeStartFrame = made.startFrame;)
-    rec.visual  = made.visual;
+    rec.visual             = liveAct->second;
     rec.wrapped = std::move(made.wrapped);
     bool pure   = !made.placed;
+    auto const& settings   = core::pistonSettings();
+    bool const  cornerMode = settings.redirectType.load(std::memory_order_relaxed) == core::RedirectType::Corner;
+    bool const  batchReplace =
+        cornerMode && settings.interruptMode.load(std::memory_order_relaxed) == core::InterruptMode::Batch;
+    std::optional<uint64_t> interruptedAction;
     // The block now leaves its source cell; an older cell still playing its tail hands it over.
-    auto const       dir = made.visual.segment.to > made.visual.segment.from ? 1 : -1;
+    auto const       dir = made.visual.extending ? 1 : -1;
     ::BlockPos const source{
         made.cell.x - made.visual.facing.x * dir,
         made.cell.y - made.visual.facing.y * dir,
         made.cell.z - made.visual.facing.z * dir
     };
+    auto const startTick = rec.visual.segment.startTick;
     if (source != made.pistonPos) {
         auto const old = gCells.find(source);
         // A newer action's record there holds a block that entered after this one left.
-        if (old != gCells.end() && old->second.action < made.action && !old->second.timeline.superseded()) {
-            rec.carry   = CarryVisual{old->second.action, old->second.visual};
-            rec.carried = pushPathOf(old->second, old->second.corner);
-            pure      = false;
+        if (old != gCells.end() && old->second.action < made.action && !old->second.timeline.superseded()
+            && old->second.visual.segment.startTick < startTick) {
+            auto const oldState       = old->second.timeline.state();
+            bool const oldLanded      = old->second.timeline.landed();
+            bool const visuallyActive = oldState == PushState::Animating || oldState == PushState::Landing;
+            auto const oldPath        = pushPathOf(old->second, old->second.corner);
+            auto const oldStart       = old->second.visual.segment.startTick;
+            auto const oldEnd         = core::pushPathVisualEnd(oldPath);
+            bool const overlaps       = static_cast<double>(startTick) < oldEnd;
+            bool const isInterrupt =
+                visuallyActive && core::shouldInterruptPush(oldStart, oldEnd, startTick, oldLanded);
+            if (cornerMode) {
+                if (isInterrupt) {
+                    if (batchReplace) interruptedAction = old->second.action;
+                } else if (visuallyActive && (!overlaps || (startTick - oldStart >= 2 && oldLanded))) {
+                    // Normal non-overlapping handoff (including 4gt cycles with -1gt client tick jitter):
+                    // finish the remaining tail cleanly instead of interrupting or snapping.
+                    rec.carry   = CarryVisual{old->second.action, old->second.visual};
+                    rec.carried = oldPath;
+                }
+            } else {
+                rec.carry   = CarryVisual{old->second.action, old->second.visual};
+                rec.carried = oldPath;
+            }
+            pure = false;
             old->second.timeline.supersededBy(made.action);
             takeProxy(old->second, drop);
             syncCellLocked(source, old->second, true);
         } else if (auto const tail = gReplacedTails.find(source);
                    tail != gReplacedTails.end() && tail->second.action >= made.action
-                   && tail->second.carry.action < made.action) {
+                   && tail->second.carry.action < made.action
+                   && tail->second.carry.visual.segment.startTick < startTick) {
             // A sibling of this action, or a newer push into the cell, already replaced the cell the block comes from.
-            rec.carry   = tail->second.carry;
-            rec.carried = tail->second.carried;
-            pure      = false;
+            auto const oldStart    = tail->second.carry.visual.segment.startTick;
+            auto const oldEnd      = core::pushPathVisualEnd(tail->second.carried);
+            bool const oldLanded   = tail->second.landed;
+            bool const overlaps    = static_cast<double>(startTick) < oldEnd;
+            bool const isInterrupt = core::shouldInterruptPush(oldStart, oldEnd, startTick, oldLanded);
+            if (cornerMode) {
+                if (isInterrupt) {
+                    if (batchReplace) interruptedAction = tail->second.carry.action;
+                } else if (!overlaps || (startTick - oldStart >= 2 && oldLanded)) {
+                    rec.carry   = tail->second.carry;
+                    rec.carried = tail->second.carried;
+                }
+            } else {
+                rec.carry   = tail->second.carry;
+                rec.carried = tail->second.carried;
+            }
+            pure = false;
             OPTIPISTON_PROBE_DO(probeTailCarried(made.cell, source, tail->second.carry.action, made.action);)
             gReplacedTails.erase(tail);
         }
     }
-    if (rec.carry) {
-        auto const& was = rec.carry->visual.facing;
-        auto const& now = made.visual.facing;
-        rec.corner = core::pistonSettings().redirectType.load(std::memory_order_relaxed) == core::RedirectType::Corner
-                  && was.x * now.x + was.y * now.y + was.z * now.z == 0;
-    }
+    // Corner mode only carries non-overlapping tails (delay == 0), and Diagonal never retimes corners.
+    rec.corner = false;
     if (source != made.pistonPos && rec.wrapped) moveArmLocked(source, made.cell, *rec.wrapped);
     if (auto const replaced = gCells.find(made.cell); replaced != gCells.end()) {
         pure = false;
-        OPTIPISTON_PROBE_DO(
-            probeCellReplaced(made.cell, replaced->second.action, replaced->second.timeline.state(), made.action);
-        )
-        if (replaced->second.timeline.state() != PushState::Done && !replaced->second.timeline.superseded()) {
+        auto const replacedState = replaced->second.timeline.state();
+        OPTIPISTON_PROBE_DO(probeCellReplaced(made.cell, replaced->second.action, replacedState, made.action);)
+        if ((replacedState == PushState::Animating || replacedState == PushState::Landing)
+            && !replaced->second.timeline.superseded()) {
             // Its block may still be picked up from here by a sibling cell that is committed later.
             std::erase_if(gReplacedTails, [](auto const& entry) {
                 return !gActionVisuals.contains(entry.second.action);
@@ -5160,15 +5288,17 @@ void commitProxyLocked(NewProxy& made, Graveyard& drop) {
             gReplacedTails[made.cell] = ReplacedTail{
                 made.action,
                 CarryVisual{replaced->second.action, replaced->second.visual},
-                pushPathOf(replaced->second, replaced->second.corner)
+                pushPathOf(replaced->second, replaced->second.corner),
+                replaced->second.timeline.landed()
             };
         }
-        if (replaced->second.timeline.state() != PushState::Done) replaced->second.timeline.supersededBy(made.action);
+        if (replacedState != PushState::Done) replaced->second.timeline.supersededBy(made.action);
         takeProxy(replaced->second, drop);
         forgetCellLocked(made.cell, replaced->second);
         gCells.erase(replaced);
     }
-    auto timelineVisual = made.visual.segment;
+    if (batchReplace && interruptedAction) interruptActionLocked(*interruptedAction, startTick);
+    auto timelineVisual = rec.visual.segment;
     if (rec.corner) {
         auto const path  = pushPathOf(rec, true);
         auto const delay = path.back().delay;
@@ -5181,12 +5311,7 @@ void commitProxyLocked(NewProxy& made, Graveyard& drop) {
             }
             if (auto const piston = gPistonVisuals.find(made.pistonPos);
                 piston != gPistonVisuals.end() && piston->second.action == made.action) {
-                piston->second.current.lifetime =
-                    std::max(piston->second.current.lifetime, timelineVisual.lifetime);
-                bool const extending = made.visual.segment.to > made.visual.segment.from;
-                auto const frontPos  = extending ? made.pistonPos + made.visual.facing + made.visual.facing
-                                                 : made.pistonPos + made.visual.facing;
-                if (made.cell == frontPos) piston->second.headDelay = delay;
+                piston->second.current.lifetime = std::max(piston->second.current.lifetime, timelineVisual.lifetime);
             }
         }
     }
@@ -5262,9 +5387,16 @@ bool vanillaHidden(::MovingBlockActor const& moving, bool attached) {
     OPTIPISTON_PROBE_DO(tProbeWhy = {};)
     if (!gStateWatch.load(std::memory_order_relaxed)) return false;
     ViewPin    pin;
-    auto const frame = gFrame.load(std::memory_order_relaxed);
-    auto const hidden =
-        vanillaHiddenIn(pin.lagged().state(), moving.mPosition.get(), moving.mPistonBlockPos.get(), frame, attached);
+    auto const frame     = gFrame.load(std::memory_order_relaxed);
+    bool const expanding = static_cast<bool>(moving.mPistonBlockExpanding);
+    auto const hidden    = vanillaHiddenIn(
+        pin.lagged().state(),
+        moving.mPosition.get(),
+        moving.mPistonBlockPos.get(),
+        expanding,
+        frame,
+        attached
+    );
     OPTIPISTON_PROBE_DO(
         if (tProbeWhy.reason == 1 || tProbeWhy.reason == 5)
             probePosMismatch(moving.mPosition.get(), moving, pin.lagged().state());
@@ -5272,7 +5404,7 @@ bool vanillaHidden(::MovingBlockActor const& moving, bool attached) {
     OPTIPISTON_PROBE_DO(
         probeCrossCheck(kCheckPeriod, [&](StateRef const& state) {
             return probePack(
-                vanillaHiddenIn(state, moving.mPosition.get(), moving.mPistonBlockPos.get(), frame, attached)
+                vanillaHiddenIn(state, moving.mPosition.get(), moving.mPistonBlockPos.get(), expanding, frame, attached)
             );
         });
     )
@@ -6533,7 +6665,7 @@ LL_TYPE_INSTANCE_HOOK(
     );
     optipiston::subchunk_detail::finalizeEmptyRebuildIfNeeded(*this, isBuilding, preEmpty);
     tMeshGeometry = nullptr;
-    meshBuildCommitted(this);
+    meshBuildCommitted(this, isBuilding);
 }
 
 LL_TYPE_INSTANCE_HOOK(
@@ -6577,7 +6709,7 @@ LL_TYPE_INSTANCE_HOOK(
     }
 #endif
     tMeshGeometry = nullptr;
-    meshBuildCommitted(this);
+    meshBuildCommitted(this, isBuilding);
 }
 
 #if OPTIPISTON_MC >= 2620

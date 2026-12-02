@@ -9,6 +9,7 @@
                 "duration": "Piston animation duration: {}gt",
                 "durationRange": "Duration must be between {} and {} ticks",
                 "redirect": "Redirect type: {}",
+                "interrupt": "Interrupt mode: {}",
                 "lighting": "Moving block lighting: {}",
                 "range": "Piston optimization range: {}",
                 "rangeBlocks": "{} blocks",
@@ -17,7 +18,11 @@
             },
             "redirect": {
                 "diagonal": "move diagonally",
-                "corner": "finish, then turn at a right angle"
+                "corner": "interrupt earlier push"
+            },
+            "interrupt": {
+                "batch": "replace whole push",
+                "block": "replace single block"
             },
             "speed": {
                 "set": "Requested world speed: {}x",
@@ -26,7 +31,7 @@
                 "blocked": "Not applied: {}"
             },
             "status": {
-                "piston": "Piston animation {}, duration {}gt, redirect type {}, moving block lighting {}, optimization range {}",
+                "piston": "Piston animation {}, duration {}gt, redirect type {}, interrupt mode {}, moving block lighting {}, optimization range {}",
                 "world": "World speed requested {}x, applied {}x ({})",
                 "active": "active"
             }

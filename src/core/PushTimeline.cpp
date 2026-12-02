@@ -1,5 +1,7 @@
 #include "core/PushTimeline.h"
 
+#include <algorithm>
+
 namespace optipiston::core {
 
 void PushTimeline::start(uint64_t action, Segment const& visual, bool carriesActor, uint64_t handoverTicks) noexcept {
@@ -72,6 +74,14 @@ void PushTimeline::supersededBy(uint64_t) noexcept {
     mState      = PushState::Done;
     mSuperseded = true;
     mMeshShown  = false;
+}
+
+void PushTimeline::interruptVisual(int64_t tick) noexcept {
+    if (mState != PushState::Animating) return;
+    mSegment.from      = mSegment.to;
+    mSegment.length    = 0.0;
+    auto const elapsed = static_cast<double>(std::max<int64_t>(0, tick - mSegment.startTick));
+    mSegment.lifetime  = std::min(mSegment.lifetime, elapsed);
 }
 
 void PushTimeline::cleared() noexcept {

@@ -47,4 +47,13 @@ using PushPath = std::vector<PushPathLeg>;
 // Progress of the newest push in `path`, delayed behind any earlier legs.
 [[nodiscard]] float pushPathProgress(PushPath const& path, double time) noexcept;
 
+// Visual time at which the segment's motion reaches `to` (excluding extra landing lifetime).
+[[nodiscard]] double segmentVisualEnd(Segment const& segment) noexcept;
+// Latest visual time at which any leg of the carried path finishes moving.
+[[nodiscard]] double pushPathVisualEnd(PushPath const& path) noexcept;
+// True only when a new push starts after Bedrock's 2gt moving-block window yet before the earlier push finishes
+// visually. When `oldLanded` is true, a <= 1gt overlap is treated as client tick-boundary jitter on a normal 4gt cycle.
+[[nodiscard]] bool
+shouldInterruptPush(int64_t oldStartTick, double oldVisualEnd, int64_t nextStartTick, bool oldLanded) noexcept;
+
 } // namespace optipiston::core

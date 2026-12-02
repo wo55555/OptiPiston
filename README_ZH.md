@@ -77,7 +77,9 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 | `/optipiston piston off`               | 关闭活塞动画。                                         |
 | `/optipiston piston duration <ticks>`  | 设置动画时长，范围 `2` 到 `4` 游戏刻。                 |
 | `/optipiston piston redirect diagonal` | 推动中被再次推动的方块斜向移动。                       |
-| `/optipiston piston redirect corner`   | 推动中被再次推动的方块先加速到位，再直角拐弯（默认）。 |
+| `/optipiston piston redirect corner`   | 打断未完成的旧推送并立即开始新的推动（默认）。         |
+| `/optipiston piston interrupt batch`   | 在 `Corner` 模式下，整批结束被打断的旧推送（默认）。   |
+| `/optipiston piston interrupt block`   | 在 `Corner` 模式下，仅结束被再次推动方块的旧动画。     |
 | `/optipiston piston lighting on`       | 移动中的方块按它搬运的方块计算光照，支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪（默认）。 |
 | `/optipiston piston lighting off`      | 移动中的方块光照交给游戏原生处理。                     |
 | `/optipiston piston range <blocks>`    | 设置活塞优化范围（`0`–`1024` 格，`0` 为不限，默认 `128`）。 |
@@ -88,7 +90,7 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 | `/optipiston speed pause`              | 暂停世界模拟。                                        |
 | `/optipiston speed resume`             | 恢复暂停前的速度。                                    |
 
-活塞相关设置会写入配置文件。选择 `Corner` 时，方块在第一次推动结束前被另一个活塞推动，会先加速完成第一次推动，再直角拐弯，落位时间不变；同一轴向上的推动保持原样。世界变速仅在本地世界、没有其他玩家连接且没有其他模组驱动时钟时生效；未生效时 `/optipiston status` 会显示原因。
+活塞相关设置会写入配置文件。选择 `Corner` 时，方块在第一次推动结束前被再次推动，会直接打断旧动画并立即开始新的推动；`interruptMode` 控制是整批结束被打断的旧推送（`Batch`，默认），还是仅结束被再次推动方块的旧动画（`Block`）。世界变速仅在本地世界、没有其他玩家连接且没有其他模组驱动时钟时生效；未生效时 `/optipiston status` 会显示原因。
 
 ## 配置
 
@@ -102,6 +104,7 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
         "enabled": true,
         "durationTicks": 4.0,
         "redirectType": "Corner",
+        "interruptMode": "Batch",
         "movingBlockLighting": true,
         "range": 128
     },
@@ -118,11 +121,12 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 }
 ```
 
-| 键                           | 说明                                                   |
-| ---------------------------- | ------------------------------------------------------ |
-| `piston.enabled`             | 开启或关闭活塞动画。                                   |
-| `piston.durationTicks`       | 动画时长（游戏刻），范围 `2` 到 `4`。                  |
-| `piston.redirectType`        | 推动中被再次推动的方块的路径：`Diagonal` 或 `Corner`。 |
+| 键                           | 说明                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `piston.enabled`             | 开启或关闭活塞动画。                                                                     |
+| `piston.durationTicks`       | 动画时长（游戏刻），范围 `2` 到 `4`。                                                    |
+| `piston.redirectType`        | 推动中被再次推动时的行为：`Diagonal`（斜向混合）或 `Corner`（打断旧推动并开始新推动，默认）。 |
+| `piston.interruptMode`       | `Corner` 模式下打断旧推动的方式：`Batch`（整批替换，默认）或 `Block`（单块替换）。       |
 | `piston.movingBlockLighting` | 移动中的方块按它搬运的方块计算光照（支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪）。 |
 | `piston.range`               | 活塞动画修复的最大距离（格，`0` 为不限，默认 `128`）。 |
 | `worldSpeed.presets`         | `speed next` / `speed prev` 循环的速度。               |

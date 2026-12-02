@@ -77,7 +77,9 @@ Download `OptiPiston-mc<line>-windows-x64.zip` for your line (for example `OptiP
 | `/optipiston piston off`               | Turn piston animation off.                                                   |
 | `/optipiston piston duration <ticks>`  | Set the animation length, from `2` to `4` game ticks.                        |
 | `/optipiston piston redirect diagonal` | A block pushed again mid-push moves diagonally.                              |
-| `/optipiston piston redirect corner`   | A block pushed again mid-push finishes its first push, then turns (default). |
+| `/optipiston piston redirect corner`   | Interrupt the unfinished push and start the new push immediately (default).  |
+| `/optipiston piston interrupt batch`   | In `Corner` mode, end the entire interrupted push as a whole (default).      |
+| `/optipiston piston interrupt block`   | In `Corner` mode, end only the re-pushed block's earlier animation.          |
 | `/optipiston piston lighting on`       | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX (default). |
 | `/optipiston piston lighting off`      | Leave a moving block's light to the game.                                    |
 | `/optipiston piston range <blocks>`    | Set the optimization range in blocks (`0`–`1024`, `0` for unlimited; default `128`). |
@@ -88,7 +90,7 @@ Download `OptiPiston-mc<line>-windows-x64.zip` for your line (for example `OptiP
 | `/optipiston speed pause`              | Pause world simulation.                                                     |
 | `/optipiston speed resume`             | Resume at the speed used before pausing.                                     |
 
-Piston settings are saved to the configuration file. With `Corner`, a block that another piston pushes before its first push has finished speeds up to finish that push, then turns at a right angle; it still lands at the same time. Pushes along the same axis always play as before. World speed applies only in a local world with no other players connected and while no other mod drives the clock; `/optipiston status` shows the reason when it is not applied.
+Piston settings are saved to the configuration file. With `Corner`, when a block is pushed again before its first push finishes, the earlier animation is interrupted so the new push starts immediately; `interruptMode` controls whether the entire interrupted push ends together (`Batch`, default) or only the re-pushed block's earlier animation ends (`Block`). World speed applies only in a local world with no other players connected and while no other mod drives the clock; `/optipiston status` shows the reason when it is not applied.
 
 ## Configuration
 
@@ -102,6 +104,7 @@ The configuration lives at `mods/OptiPiston/config/config.json` and is kept acro
         "enabled": true,
         "durationTicks": 4.0,
         "redirectType": "Corner",
+        "interruptMode": "Batch",
         "movingBlockLighting": true,
         "range": 128
     },
@@ -118,12 +121,13 @@ The configuration lives at `mods/OptiPiston/config/config.json` and is kept acro
 }
 ```
 
-| Key                          | Description                                                    |
-| ---------------------------- | -------------------------------------------------------------- |
-| `piston.enabled`             | Turn piston animation on or off.                               |
-| `piston.durationTicks`       | Animation length in game ticks, from `2` to `4`.               |
-| `piston.redirectType`        | Path of a block pushed again mid-push: `Diagonal` or `Corner`. |
-| `piston.movingBlockLighting` | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX. |
+| Key                          | Description                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `piston.enabled`             | Turn piston animation on or off.                                                                |
+| `piston.durationTicks`       | Animation length in game ticks, from `2` to `4`.                                                |
+| `piston.redirectType`        | Behavior when a block is pushed again mid-push: `Diagonal` (blend diagonally) or `Corner` (interrupt earlier push and start the new push; default). |
+| `piston.interruptMode`       | How `Corner` mode interrupts an active push: `Batch` (end the entire interrupted push as a whole; default) or `Block` (end only the re-pushed block's earlier animation). |
+| `piston.movingBlockLighting` | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX.  |
 | `piston.range`               | Max distance from the player in blocks for piston animation fixes (`0` for unlimited, default `128`). |
 | `worldSpeed.presets`         | Speeds cycled by `speed next` / `speed prev`.                  |
 | `worldSpeed.audio`           | Scale sound playback with world speed.                         |

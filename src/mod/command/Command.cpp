@@ -77,6 +77,16 @@ void setRedirectType(CommandOutput& output, core::RedirectType type) {
     output.success("optipiston.command.piston.redirect"_tr(redirectName(type)));
 }
 
+std::string interruptModeName(core::InterruptMode mode) {
+    return mode == core::InterruptMode::Batch ? "optipiston.command.interrupt.batch"_tr()
+                                              : "optipiston.command.interrupt.block"_tr();
+}
+
+void setInterruptMode(CommandOutput& output, core::InterruptMode mode) {
+    OptiPiston::getInstance().updateConfig([mode](auto& config) { config.piston.interruptMode = mode; });
+    output.success("optipiston.command.piston.interrupt"_tr(interruptModeName(mode)));
+}
+
 void setMovingBlockLighting(CommandOutput& output, bool enabled) {
     OptiPiston::getInstance().updateConfig([enabled](auto& config) { config.piston.movingBlockLighting = enabled; });
     output.success("optipiston.command.piston.lighting"_tr(onOff(enabled)));
@@ -133,6 +143,20 @@ void registerCommands(std::string const& name) {
         .text("corner")
         .execute([](CommandOrigin const&, CommandOutput& output) {
             setRedirectType(output, core::RedirectType::Corner);
+        });
+    command.overload()
+        .text("piston")
+        .text("interrupt")
+        .text("batch")
+        .execute([](CommandOrigin const&, CommandOutput& output) {
+            setInterruptMode(output, core::InterruptMode::Batch);
+        });
+    command.overload()
+        .text("piston")
+        .text("interrupt")
+        .text("block")
+        .execute([](CommandOrigin const&, CommandOutput& output) {
+            setInterruptMode(output, core::InterruptMode::Block);
         });
     command.overload()
         .text("piston")
@@ -195,6 +219,7 @@ void registerCommands(std::string const& name) {
                 onOff(piston.enabled.load()),
                 piston.durationTicks.load(),
                 redirectName(piston.redirectType.load()),
+                interruptModeName(piston.interruptMode.load()),
                 onOff(piston.movingBlockLighting.load()),
                 rangeText(piston.range.load())
             )

@@ -68,6 +68,7 @@ void OptiPiston::applyConfig() {
     piston.enabled.store(config.piston.enabled);
     piston.durationTicks.store(config.piston.durationTicks);
     piston.redirectType.store(config.piston.redirectType);
+    piston.interruptMode.store(config.piston.interruptMode.value_or(core::InterruptMode::Batch));
     piston.movingBlockLighting.store(config.piston.movingBlockLighting);
     piston.range.store(core::clampPistonRange(config.piston.range.value_or(core::DefaultPistonRange)));
     auto& world = core::worldSpeedSettings();

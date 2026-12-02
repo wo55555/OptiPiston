@@ -11,14 +11,21 @@ namespace optipiston::core {
 // Path of a block pushed again before its earlier push finished.
 enum class RedirectType : uint8_t {
     Diagonal, // both pushes play at once
-    Corner    // the earlier push finishes first, then the block turns
+    Corner    // the earlier push is interrupted and the new push starts immediately
+};
+
+// Scope of interruption when a block is pushed again mid-push in Corner mode.
+enum class InterruptMode : uint8_t {
+    Batch, // end the entire interrupted push (all moved blocks and the piston arm)
+    Block  // end only the re-pushed block's earlier animation
 };
 
 // Values the render and tick hooks read; written by commands and the external API.
 struct PistonSettings {
-    std::atomic_bool          enabled{true};
-    std::atomic<float>        durationTicks{4.0f};
-    std::atomic<RedirectType> redirectType{RedirectType::Corner};
+    std::atomic_bool           enabled{true};
+    std::atomic<float>         durationTicks{4.0f};
+    std::atomic<RedirectType>  redirectType{RedirectType::Corner};
+    std::atomic<InterruptMode> interruptMode{InterruptMode::Batch};
     // A pushed block is lit like the landed one, and blocks and gives light like the block it carries.
     std::atomic_bool movingBlockLighting{true};
     // Max distance from the player in blocks; 0 disables the distance limit.

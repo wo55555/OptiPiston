@@ -76,7 +76,9 @@ void OptiPiston::applyConfig() {
     world.audio.store(config.worldSpeed.audio);
     world.particles.store(config.worldSpeed.particles);
     world.normalMovement.store(config.worldSpeed.normalMovement.value_or(true));
-    core::entitySettings().pistonPush.store(config.entity ? config.entity->pistonPush.value_or(true) : true);
+    auto& entity = core::entitySettings();
+    entity.pistonPush.store(config.entity ? config.entity->pistonPush.value_or(true) : true);
+    entity.worldSpeedSync.store(config.entity ? config.entity->worldSpeedSync.value_or(true) : true);
 }
 
 void OptiPiston::updateConfig(std::function<void(configuration::Config&)> const& edit) {

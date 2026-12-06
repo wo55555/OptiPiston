@@ -1,6 +1,7 @@
 #include "platform/Features.h"
 
 #include "core/Clock.h"
+#include "core/Segment.h"
 #include "core/Settings.h"
 
 #include "ll/api/event/EventBus.h"
@@ -90,6 +91,8 @@ std::unordered_set<::Timer const*>        gLoggedTimers;
 std::mutex             gVisualClockMutex;
 core::WorldVisualClock gVisualClock;
 ::Level const*         gVisualLevel{};
+std::atomic_bool       gVisualClockDetached{false};
+std::atomic<double>    gLatestDetachedVisualTime{0.0};
 
 bool isSimTimer(::Timer const* timer, bool clientSide) {
     auto minecraft = ll::service::getMinecraft(clientSide);
@@ -127,14 +130,30 @@ void creditLocalMovement(::Timer const* timer, float speed) {
 std::optional<float> updateVisualClock(bool detached, float alpha, double delta = 0.0) {
     auto  client = ll::service::getClientInstance();
     auto* player = client ? client->getLocalPlayer() : nullptr;
-    if (!player) return std::nullopt;
+    if (!player) {
+        gVisualClockDetached.store(false, std::memory_order_release);
+        return std::nullopt;
+    }
     auto const&           level = player->getLevel();
+    auto const            tick  = static_cast<int64_t>(level.getCurrentTick().tickID);
     std::lock_guard const guard(gVisualClockMutex);
     if (gVisualLevel != &level) {
         gVisualClock = {};
         gVisualLevel = &level;
     }
-    return gVisualClock.advance(static_cast<int64_t>(level.getCurrentTick().tickID), detached, alpha, delta);
+    auto const held = gVisualClock.advance(tick, detached, alpha, delta);
+    if (detached) {
+        auto const sample = gVisualClock.sample(tick);
+        if (sample.partial) {
+            gLatestDetachedVisualTime.store(core::visualTime(sample.tick, *sample.partial), std::memory_order_relaxed);
+            gVisualClockDetached.store(true, std::memory_order_release);
+        } else {
+            gVisualClockDetached.store(false, std::memory_order_release);
+        }
+    } else {
+        gVisualClockDetached.store(false, std::memory_order_release);
+    }
+    return held;
 }
 
 // Logs which timers get scaled; one line per timer.
@@ -326,7 +345,7 @@ LL_TYPE_INSTANCE_HOOK(
             mAlpha      = *held;
         }
     }
-    bool       scaled = false;
+    bool scaled = false;
     {
         std::lock_guard const guard(gTimerMutex);
         auto const            it = gScaledTimers.find(this);
@@ -531,9 +550,9 @@ LL_TYPE_INSTANCE_HOOK(
                 gFallingBlocks.lastVisualTick = sample.tick;
                 gFallingBlocks.stepsForTick   = 0;
             } else {
-                auto const delta              = sample.tick - gFallingBlocks.lastVisualTick;
-                auto const clamped            = static_cast<int>(std::clamp<int64_t>(delta, 0, 8));
-                gFallingBlocks.stepsForTick   = clamped;
+                auto const delta               = sample.tick - gFallingBlocks.lastVisualTick;
+                auto const clamped             = static_cast<int>(std::clamp<int64_t>(delta, 0, 8));
+                gFallingBlocks.stepsForTick    = clamped;
                 gFallingBlocks.lastVisualTick += clamped;
             }
             gFallingBlocks.lastClientTick = clientTick;
@@ -564,10 +583,7 @@ LL_TYPE_INSTANCE_HOOK(
                         state->mPosPrev.get() = cur;
                     }
                 } else {
-                    gFallingBlocks.actors.emplace(
-                        actorId,
-                        FallingBlockState{state->mPosPrev.get(), cur, clientTick}
-                    );
+                    gFallingBlocks.actors.emplace(actorId, FallingBlockState{state->mPosPrev.get(), cur, clientTick});
                 }
             }
             return;
@@ -702,6 +718,7 @@ void listen() {
     // The server's timer is still alive here and gone right after.
     gListeners.push_back(bus.emplaceListener<ll::event::ServerStoppingEvent>([](auto&&) {
         gLocalServerTicking.store(false, std::memory_order_release);
+        gVisualClockDetached.store(false, std::memory_order_release);
         gLoggedCounts = {-1, -1, -1, -1};
         core::worldSpeedSettings().applied.store(1.0f);
         std::lock_guard const guard(gTimerMutex);
@@ -709,6 +726,7 @@ void listen() {
     }));
     gListeners.push_back(bus.emplaceListener<ll::event::ClientExitLevelEvent>([](auto&&) {
         gLocalServerTicking.store(false, std::memory_order_release);
+        gVisualClockDetached.store(false, std::memory_order_release);
         gDrainMovementBacklog.store(false, std::memory_order_relaxed);
         gGuestPlayers.store(0, std::memory_order_relaxed);
         refreshWorldSpeed();
@@ -746,6 +764,11 @@ core::ClockSample worldVisualClock(::Level const& level) {
     return gVisualLevel == &level ? gVisualClock.sample(tick) : core::ClockSample{tick, 0, false};
 }
 
+std::optional<double> latestDetachedVisualTime() {
+    if (!gVisualClockDetached.load(std::memory_order_acquire)) return std::nullopt;
+    return gLatestDetachedVisualTime.load(std::memory_order_relaxed);
+}
+
 bool hookWorldSpeed(bool enable) {
     auto& logger = ll::mod::NativeMod::current()->getLogger();
     if (enable) {
@@ -765,6 +788,7 @@ bool hookWorldSpeed(bool enable) {
     }
     if (!gInstalled.load(std::memory_order_acquire)) return true;
     unlisten();
+    gVisualClockDetached.store(false, std::memory_order_release);
     core::worldSpeedSettings().applied.store(1.0f);
     unhookFmod();
     unhookFallingBlocks();

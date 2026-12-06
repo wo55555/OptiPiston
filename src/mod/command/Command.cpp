@@ -110,6 +110,14 @@ void setEntityPistonPush(CommandOutput& output, bool enabled) {
     output.success("optipiston.command.entity.piston"_tr(onOff(enabled)));
 }
 
+void setEntityWorldSpeedSync(CommandOutput& output, bool enabled) {
+    OptiPiston::getInstance().updateConfig([enabled](auto& config) {
+        if (!config.entity) config.entity.emplace();
+        config.entity->worldSpeedSync = enabled;
+    });
+    output.success("optipiston.command.entity.speed"_tr(onOff(enabled)));
+}
+
 } // namespace
 
 void registerCommands(std::string const& name) {
@@ -192,6 +200,12 @@ void registerCommands(std::string const& name) {
     command.overload().text("entity").text("piston").text("off").execute(
         [](CommandOrigin const&, CommandOutput& output) { setEntityPistonPush(output, false); }
     );
+    command.overload().text("entity").text("speed").text("on").execute([](CommandOrigin const&, CommandOutput& output) {
+        setEntityWorldSpeedSync(output, true);
+    });
+    command.overload().text("entity").text("speed").text("off").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setEntityWorldSpeedSync(output, false); }
+    );
 
     command.overload<SpeedParams>().text("speed").required("value").execute(
         [](CommandOrigin const&, CommandOutput& output, SpeedParams const& params) {
@@ -240,7 +254,9 @@ void registerCommands(std::string const& name) {
                 rangeText(piston.range.load())
             )
         );
-        output.success("optipiston.command.status.entity"_tr(onOff(entity.pistonPush.load())));
+        output.success(
+            "optipiston.command.status.entity"_tr(onOff(entity.pistonPush.load()), onOff(entity.worldSpeedSync.load()))
+        );
         output.success(
             "optipiston.command.status.world"_tr(
                 world.paused.load() ? 0.0f : world.requested.load(),

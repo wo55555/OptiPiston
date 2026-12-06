@@ -36,6 +36,7 @@ struct PistonSettings {
 
 struct EntitySettings {
     std::atomic_bool pistonPush{true};
+    std::atomic_bool worldSpeedSync{true};
 };
 
 [[nodiscard]] EntitySettings& entitySettings() noexcept;

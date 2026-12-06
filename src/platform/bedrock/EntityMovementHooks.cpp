@@ -8,15 +8,21 @@
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/ListenerBase.h"
 #include "ll/api/event/client/ClientExitLevelEvent.h"
+#include "ll/api/event/server/ServerStoppingEvent.h"
 #include "ll/api/event/world/ClientLevelTickEvent.h"
+#include "ll/api/event/world/ServerLevelTickEvent.h"
 #include "ll/api/memory/Hook.h"
+#include "ll/api/service/TargetedBedrock.h"
 
+#include "mc/client/game/ClientInstance.h"
+#include "mc/client/player/LocalPlayer.h"
 #include "mc/deps/core/math/Vec3.h"
 #include "mc/deps/ecs/gamerefs_entity/EntityContext.h"
 #include "mc/deps/vanilla_components/StateVectorComponent.h"
 #include "mc/legacy/ActorUniqueID.h"
 #include "mc/world/actor/Actor.h"
 #include "mc/world/actor/ActorType.h"
+#include "mc/world/actor/player/Player.h"
 #include "mc/world/level/BlockPos.h"
 #include "mc/world/level/Level.h"
 #include "mc/world/level/Tick.h"
@@ -40,6 +46,18 @@ std::mutex              gPushMutex;
 core::EntityPushTracker gPushTracker;
 ::Level const*          gPushLevel{};
 
+std::mutex               gSpeedMutex;
+core::EntitySpeedTracker gSpeedTracker;
+std::atomic<int64_t>     gLatestClientTick{0};
+std::atomic<int64_t>     gLocalPlayerVehicleId{0};
+std::atomic_bool         gSpeedSyncActive{false};
+
+std::mutex              gServerPushMutex;
+core::EntityPushTracker gServerPushTracker;
+::Level const*          gServerPushLevel{};
+std::atomic_bool        gHasServerPushes{false};
+std::atomic<int64_t>    gLastServerPruneTick{0};
+
 std::vector<ll::event::ListenerPtr> gListeners;
 
 void clearPushState() {
@@ -48,6 +66,28 @@ void clearPushState() {
     gPushLevel = nullptr;
     gHasActivePushes.store(false, std::memory_order_relaxed);
     gLastPruneTick.store(0, std::memory_order_relaxed);
+}
+
+void clearSpeedState() {
+    std::lock_guard const guard(gSpeedMutex);
+    gSpeedTracker.clear();
+    gSpeedSyncActive.store(false, std::memory_order_relaxed);
+}
+
+void clearServerPushState() {
+    std::lock_guard const guard(gServerPushMutex);
+    gServerPushTracker.clear();
+    gServerPushLevel = nullptr;
+    gHasServerPushes.store(false, std::memory_order_relaxed);
+    gLastServerPruneTick.store(0, std::memory_order_relaxed);
+}
+
+void clearAllState() {
+    clearPushState();
+    clearServerPushState();
+    clearSpeedState();
+    gLocalPlayerVehicleId.store(0, std::memory_order_relaxed);
+    gLatestClientTick.store(0, std::memory_order_relaxed);
 }
 
 #if defined(__clang__)
@@ -64,11 +104,24 @@ LL_TYPE_INSTANCE_HOOK(
     ::Actor& entity,
     ::Vec3   delta
 ) {
-    if (!entity.mLevel || !entity.getLevel().isClientSide()
-        || !core::pistonSettings().enabled.load(std::memory_order_relaxed)
+    if (!entity.mLevel || !core::pistonSettings().enabled.load(std::memory_order_relaxed)
         || !core::entitySettings().pistonPush.load(std::memory_order_relaxed)) {
         origin(entity, delta);
         return;
+    }
+
+    bool const            isClient = entity.getLevel().isClientSide();
+    std::optional<double> detachedVisualTime;
+    if (!isClient) {
+        if (!core::entitySettings().worldSpeedSync.load(std::memory_order_relaxed) || entity.isPlayer()) {
+            origin(entity, delta);
+            return;
+        }
+        detachedVisualTime = latestDetachedVisualTime();
+        if (!detachedVisualTime) {
+            origin(entity, delta);
+            return;
+        }
     }
 
     std::optional<::Vec3> prePos;
@@ -85,29 +138,39 @@ LL_TYPE_INSTANCE_HOOK(
 
     ::Vec3 const postPos = postState->mPos.get();
     // Covers both Extending (0 -> 0.5 -> 1) and Retracting (1 -> 0.5 -> 0).
-    bool const firstHalf  = std::fabs(progress - 0.5f) < 0.25f;
-    auto const nativeTick = static_cast<int64_t>(entity.getLevel().getCurrentTick().tickID);
-    auto const clock      = pistonVisualClock();
-    if (!clock) return;
-    int64_t const visualTick = clock->tick;
-    int64_t const actorId    = entity.getOrCreateUniqueID().rawID;
-    auto const&   pos        = this->mPosition.get();
+    bool const        firstHalf  = std::fabs(progress - 0.5f) < 0.25f;
+    auto const        nativeTick = static_cast<int64_t>(entity.getLevel().getCurrentTick().tickID);
+    int64_t const     actorId    = entity.getOrCreateUniqueID().rawID;
+    auto const&       pos        = this->mPosition.get();
+    core::Vec3f const actualDelta{postPos.x - prePos->x, postPos.y - prePos->y, postPos.z - prePos->z};
 
-    std::lock_guard const guard(gPushMutex);
-    auto const*           level = &entity.getLevel();
-    if (gPushLevel != level) {
-        gPushTracker.clear();
-        gPushLevel = level;
+    if (isClient) {
+        auto const clock = pistonVisualClock();
+        if (!clock) return;
+        int64_t const visualTick = clock->tick;
+
+        std::lock_guard const guard(gPushMutex);
+        auto const*           level = &entity.getLevel();
+        if (gPushLevel != level) {
+            gPushTracker.clear();
+            gPushLevel = level;
+        }
+        gPushTracker
+            .recordPush(actorId, core::BlockPos3i{pos.x, pos.y, pos.z}, actualDelta, firstHalf, nativeTick, visualTick);
+        if (!gPushTracker.empty()) gHasActivePushes.store(true, std::memory_order_relaxed);
+    } else {
+        auto const visualTick = static_cast<int64_t>(std::floor(*detachedVisualTime));
+
+        std::lock_guard const guard(gServerPushMutex);
+        auto const*           level = &entity.getLevel();
+        if (gServerPushLevel != level) {
+            gServerPushTracker.clear();
+            gServerPushLevel = level;
+        }
+        gServerPushTracker
+            .recordPush(actorId, core::BlockPos3i{pos.x, pos.y, pos.z}, actualDelta, firstHalf, nativeTick, visualTick);
+        if (!gServerPushTracker.empty()) gHasServerPushes.store(true, std::memory_order_relaxed);
     }
-    gPushTracker.recordPush(
-        actorId,
-        core::BlockPos3i{pos.x, pos.y, pos.z},
-        core::Vec3f{postPos.x - prePos->x, postPos.y - prePos->y, postPos.z - prePos->z},
-        firstHalf,
-        nativeTick,
-        visualTick
-    );
-    if (!gPushTracker.empty()) gHasActivePushes.store(true, std::memory_order_relaxed);
 }
 
 LL_TYPE_INSTANCE_HOOK(
@@ -118,8 +181,58 @@ LL_TYPE_INSTANCE_HOOK(
     ::Vec3,
     float a
 ) {
-    ::Vec3 pos = origin(a);
-    if (!gHasActivePushes.load(std::memory_order_relaxed) || !this->mLevel || !this->getLevel().isClientSide()
+    ::Vec3     pos      = origin(a);
+    bool const isClient = this->mLevel && this->getLevel().isClientSide();
+    if (!isClient) return pos;
+
+    if (core::entitySettings().worldSpeedSync.load(std::memory_order_relaxed) && latestDetachedVisualTime().has_value()
+        && !this->isPlayer() && this->getEntityTypeId() != ::ActorType::FallingBlock) {
+        int64_t const actorId = this->getOrCreateUniqueID().rawID;
+        if (actorId != gLocalPlayerVehicleId.load(std::memory_order_relaxed)) {
+            auto const worldClock = worldVisualClock(this->getLevel());
+            if (worldClock.partial.has_value()) {
+                double const vTime  = core::visualTime(worldClock.tick, *worldClock.partial);
+                bool const   paused = core::worldSpeedSettings().paused.load(std::memory_order_relaxed)
+                                 || core::worldSpeedSettings().applied.load(std::memory_order_relaxed) <= 0.0f;
+                auto const clientTick = static_cast<int64_t>(this->getLevel().getCurrentTick().tickID);
+                gLatestClientTick.store(clientTick, std::memory_order_relaxed);
+
+                std::optional<core::EntitySpeedResult> sampled;
+                {
+                    std::lock_guard const guard(gSpeedMutex);
+                    gSpeedTracker.observeClient(actorId, {pos.x, pos.y, pos.z}, clientTick);
+                    gSpeedSyncActive.store(true, std::memory_order_relaxed);
+                    sampled = gSpeedTracker.samplePosition(actorId, vTime, paused);
+                }
+
+                if (sampled) {
+                    pos = ::Vec3{sampled->pos.x, sampled->pos.y, sampled->pos.z};
+                    if (gHasServerPushes.load(std::memory_order_relaxed)
+                        && core::pistonSettings().enabled.load(std::memory_order_relaxed)
+                        && core::entitySettings().pistonPush.load(std::memory_order_relaxed)) {
+                        core::Vec3f offset{};
+                        {
+                            std::lock_guard const guard(gServerPushMutex);
+                            offset = gServerPushTracker.visualOffset(
+                                actorId,
+                                sampled->serverTick,
+                                sampled->alpha,
+                                vTime,
+                                queryPistonMotion
+                            );
+                            if (gServerPushTracker.empty()) gHasServerPushes.store(false, std::memory_order_relaxed);
+                        }
+                        pos.x += offset.x;
+                        pos.y += offset.y;
+                        pos.z += offset.z;
+                    }
+                    return pos;
+                }
+            }
+        }
+    }
+
+    if (!gHasActivePushes.load(std::memory_order_relaxed)
         || !core::pistonSettings().enabled.load(std::memory_order_relaxed)
         || !core::entitySettings().pistonPush.load(std::memory_order_relaxed)) {
         return pos;
@@ -153,18 +266,112 @@ LL_TYPE_INSTANCE_HOOK(
 
 void listen() {
     auto& bus = ll::event::EventBus::getInstance();
-    gListeners.push_back(bus.emplaceListener<ll::event::ClientExitLevelEvent>([](auto&&) { clearPushState(); }));
+    gListeners.push_back(bus.emplaceListener<ll::event::ClientExitLevelEvent>([](auto&&) { clearAllState(); }));
+    gListeners.push_back(bus.emplaceListener<ll::event::ServerStoppingEvent>([](auto&&) { clearAllState(); }));
     gListeners.push_back(bus.emplaceListener<ll::event::ClientLevelTickEvent>([](auto& event) {
+        auto const clientTick = static_cast<int64_t>(event.level().getCurrentTick().tickID);
+        gLatestClientTick.store(clientTick, std::memory_order_relaxed);
+
+        int64_t vehicleId = 0;
+        if (auto client = ll::service::getClientInstance()) {
+            if (auto* player = client->getLocalPlayer()) {
+                if (auto* vehicle = player->getVehicle()) {
+                    vehicleId = vehicle->getOrCreateUniqueID().rawID;
+                }
+            }
+        }
+        gLocalPlayerVehicleId.store(vehicleId, std::memory_order_relaxed);
+
+        if (!latestDetachedVisualTime().has_value() && gSpeedSyncActive.load(std::memory_order_relaxed)) {
+            clearSpeedState();
+            clearServerPushState();
+        }
+
         if (!gHasActivePushes.load(std::memory_order_relaxed)) return;
-        auto const nativeTick = static_cast<int64_t>(event.level().getCurrentTick().tickID);
-        auto const last       = gLastPruneTick.load(std::memory_order_relaxed);
-        if (nativeTick >= last && nativeTick - last < 20) return;
+        auto const last = gLastPruneTick.load(std::memory_order_relaxed);
+        if (clientTick >= last && clientTick - last < 20) return;
 
         std::lock_guard const guard(gPushMutex);
         if (gPushLevel != &event.level()) return;
-        gPushTracker.prune(nativeTick);
-        gLastPruneTick.store(nativeTick, std::memory_order_relaxed);
+        gPushTracker.prune(clientTick);
+        gLastPruneTick.store(clientTick, std::memory_order_relaxed);
         if (gPushTracker.empty()) gHasActivePushes.store(false, std::memory_order_relaxed);
+    }));
+    gListeners.push_back(bus.emplaceListener<ll::event::ServerLevelTickEvent>([](auto& event) {
+        if (!gSpeedSyncActive.load(std::memory_order_relaxed)
+            || !core::entitySettings().worldSpeedSync.load(std::memory_order_relaxed)) {
+            return;
+        }
+        auto const vTime = latestDetachedVisualTime();
+        if (!vTime) return;
+
+        auto&      level      = event.level();
+        auto const serverTick = static_cast<int64_t>(level.getCurrentTick().tickID);
+        auto const clientTick = gLatestClientTick.load(std::memory_order_relaxed);
+
+        std::vector<int64_t> ids;
+        {
+            std::lock_guard const guard(gSpeedMutex);
+            ids = gSpeedTracker.activeObservedIds(clientTick);
+            if (ids.empty() && gSpeedTracker.empty()) {
+                gSpeedSyncActive.store(false, std::memory_order_relaxed);
+            }
+        }
+
+        if (!ids.empty()) {
+            struct SampledActor {
+                int64_t     id{};
+                core::Vec3f pos{};
+                core::Vec3f prevPos{};
+                bool        removed{};
+            };
+            std::vector<SampledActor> batch;
+            batch.reserve(ids.size());
+
+            for (int64_t const id : ids) {
+                ::Actor* actor = level.fetchEntity(::ActorUniqueID{id}, false);
+                if (!actor || actor->mRemoved) {
+                    batch.push_back(SampledActor{id, {}, {}, true});
+                    continue;
+                }
+                core::Vec3f curPos{};
+                core::Vec3f prevPos{};
+                if (auto state = actor->getEntityContext().tryGetComponent<::StateVectorComponent>()) {
+                    auto const& p  = state->mPos.get();
+                    auto const& pp = state->mPosPrev.get();
+                    curPos         = {p.x, p.y, p.z};
+                    prevPos        = {pp.x, pp.y, pp.z};
+                } else {
+                    auto const& p = actor->getPosition();
+                    curPos        = {p.x, p.y, p.z};
+                    prevPos       = curPos;
+                }
+                batch.push_back(SampledActor{id, curPos, prevPos, false});
+            }
+
+            std::lock_guard const guard(gSpeedMutex);
+            if (gSpeedSyncActive.load(std::memory_order_relaxed)) {
+                for (auto const& item : batch) {
+                    if (item.removed) {
+                        gSpeedTracker.removeActor(item.id);
+                    } else {
+                        gSpeedTracker.recordServerSample(item.id, item.pos, item.prevPos, serverTick, *vTime);
+                    }
+                }
+            }
+        }
+
+        if (gHasServerPushes.load(std::memory_order_relaxed)) {
+            auto const last = gLastServerPruneTick.load(std::memory_order_relaxed);
+            if (serverTick < last || serverTick - last >= 20) {
+                std::lock_guard const guard(gServerPushMutex);
+                if (gServerPushLevel == &level) {
+                    gServerPushTracker.prune(serverTick);
+                    gLastServerPruneTick.store(serverTick, std::memory_order_relaxed);
+                    if (gServerPushTracker.empty()) gHasServerPushes.store(false, std::memory_order_relaxed);
+                }
+            }
+        }
     }));
 }
 
@@ -192,7 +399,7 @@ bool hookEntityMovement(bool enable) {
     unlisten();
     OptiPistonEntityInterpHook::unhook();
     OptiPistonEntityPushHook::unhook();
-    clearPushState();
+    clearAllState();
     gInstalled.store(false, std::memory_order_release);
     return true;
 }

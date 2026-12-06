@@ -25,7 +25,8 @@
                 "block": "replace single block"
             },
             "entity": {
-                "piston": "Smooth piston entity pushing: {}"
+                "piston": "Smooth piston entity pushing: {}",
+                "speed": "World-speed entity sync: {}"
             },
             "speed": {
                 "set": "Requested world speed: {}x",
@@ -35,7 +36,7 @@
             },
             "status": {
                 "piston": "Piston animation {}, duration {}gt, redirect type {}, interrupt mode {}, moving block lighting {}, optimization range {}",
-                "entity": "Smooth piston entity pushing: {}",
+                "entity": "Smooth piston entity pushing {}, world-speed entity sync {}",
                 "world": "World speed requested {}x, applied {}x ({})",
                 "active": "active"
             }

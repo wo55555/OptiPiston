@@ -10,6 +10,7 @@
 #include <playback_sdk.hpp>
 #include <testing.hpp>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -769,6 +770,152 @@ TEST_CASE("EntityPushTracker prune, clear, and input filtering work as specified
     // Clear removes all entries immediately.
     tracker.recordPush(3, piston, {0.5f, 0.0f, 0.0f}, true, 200, 200);
     CHECK_FALSE(tracker.empty());
+    tracker.clear();
+    CHECK(tracker.empty());
+}
+
+TEST_CASE("EntitySpeedTracker interpolates smoothly across slow-mo ticks without discontinuity") {
+    EntitySpeedTracker tracker;
+    constexpr int64_t  actorId = 101;
+
+    tracker.observeClient(actorId, {0.0f, 64.0f, 0.0f}, 10);
+    // Before first server sample, unpaused sampling yields nullopt so vanilla renders.
+    CHECK_FALSE(tracker.samplePosition(actorId, 100.0, false).has_value());
+
+    tracker.recordServerSample(actorId, {1.0f, 64.0f, 0.0f}, {0.0f, 64.0f, 0.0f}, 200, 100.0);
+
+    auto const s0 = tracker.samplePosition(actorId, 100.0, false);
+    REQUIRE(s0.has_value());
+    CHECK(s0->serverTick == 200);
+    CHECK(s0->alpha == doctest::Approx(0.0f));
+    CHECK(s0->pos.x == doctest::Approx(0.0f));
+
+    auto const sMid = tracker.samplePosition(actorId, 100.5, false);
+    REQUIRE(sMid.has_value());
+    CHECK(sMid->alpha == doctest::Approx(0.5f));
+    CHECK(sMid->pos.x == doctest::Approx(0.5f));
+
+    auto const sEnd = tracker.samplePosition(actorId, 101.0, false);
+    REQUIRE(sEnd.has_value());
+    CHECK(sEnd->alpha == doctest::Approx(1.0f));
+    CHECK(sEnd->pos.x == doctest::Approx(1.0f));
+
+    // Next server tick arrives at visualTime = 101.0: C0 continuity at boundary (alpha resets to 0 at pos 1.0).
+    tracker.recordServerSample(actorId, {2.0f, 64.0f, 0.0f}, {1.0f, 64.0f, 0.0f}, 201, 101.0);
+    auto const sNext0 = tracker.samplePosition(actorId, 101.0, false);
+    REQUIRE(sNext0.has_value());
+    CHECK(sNext0->serverTick == 201);
+    CHECK(sNext0->alpha == doctest::Approx(0.0f));
+    CHECK(sNext0->pos.x == doctest::Approx(1.0f));
+
+    auto const sNextMid = tracker.samplePosition(actorId, 101.5, false);
+    REQUIRE(sNextMid.has_value());
+    CHECK(sNextMid->alpha == doctest::Approx(0.5f));
+    CHECK(sNextMid->pos.x == doctest::Approx(1.5f));
+}
+
+TEST_CASE("EntitySpeedTracker clamps late server ticks at alpha 1.0 with zero backward snap") {
+    EntitySpeedTracker tracker;
+    constexpr int64_t  actorId = 102;
+
+    tracker.observeClient(actorId, {0.0f, 64.0f, 0.0f}, 10);
+    tracker.recordServerSample(actorId, {1.0f, 64.0f, 0.0f}, {0.0f, 64.0f, 0.0f}, 300, 50.0);
+
+    // Server tick arrives late at visualTime = 51.6; before it arrives, position clamps cleanly at 1.0.
+    auto const sLate = tracker.samplePosition(actorId, 51.6, false);
+    REQUIRE(sLate.has_value());
+    CHECK(sLate->alpha == doctest::Approx(1.0f));
+    CHECK(sLate->pos.x == doctest::Approx(1.0f));
+
+    // Tick 301 arrives at visualTime = 51.6: starts smoothly from currPos (1.0), never snapping backward.
+    tracker.recordServerSample(actorId, {2.0f, 64.0f, 0.0f}, {1.0f, 64.0f, 0.0f}, 301, 51.6);
+    auto const sAfter = tracker.samplePosition(actorId, 51.6, false);
+    REQUIRE(sAfter.has_value());
+    CHECK(sAfter->alpha == doctest::Approx(0.0f));
+    CHECK(sAfter->pos.x == doctest::Approx(1.0f));
+
+    // dt = 1.6 clamped to [0.5, 2.0] -> tickDurationVisual = 1.6, so +0.8 visualTime is alpha = 0.5.
+    auto const sHalf = tracker.samplePosition(actorId, 52.4, false);
+    REQUIRE(sHalf.has_value());
+    CHECK(sHalf->alpha == doctest::Approx(0.5f));
+    CHECK(sHalf->pos.x == doctest::Approx(1.5f));
+}
+
+TEST_CASE("EntitySpeedTracker freezes on pause and resumes seamlessly") {
+    EntitySpeedTracker tracker;
+    constexpr int64_t  trackedActor = 103;
+    constexpr int64_t  newActor     = 104;
+
+    // Newly observed entity while paused freezes at its initial fallbackPos even if observeClient runs again.
+    tracker.observeClient(newActor, {5.0f, 64.0f, -2.0f}, 20);
+    tracker.observeClient(newActor, {9.0f, 64.0f, -2.0f}, 21);
+    auto const frozenNew = tracker.samplePosition(newActor, 10.0, true);
+    REQUIRE(frozenNew.has_value());
+    CHECK(frozenNew->serverTick == 0);
+    CHECK(frozenNew->alpha == doctest::Approx(1.0f));
+    CHECK(frozenNew->pos.x == doctest::Approx(5.0f));
+    CHECK(frozenNew->pos.z == doctest::Approx(-2.0f));
+
+    // Existing entity with a server sample freezes mid-tick while paused, then resumes from exact alpha.
+    tracker.observeClient(trackedActor, {0.0f, 64.0f, 0.0f}, 20);
+    tracker.recordServerSample(trackedActor, {1.0f, 64.0f, 0.0f}, {0.0f, 64.0f, 0.0f}, 400, 10.0);
+
+    auto const pausedMid = tracker.samplePosition(trackedActor, 10.4, true);
+    REQUIRE(pausedMid.has_value());
+    CHECK(pausedMid->alpha == doctest::Approx(0.4f));
+    CHECK(pausedMid->pos.x == doctest::Approx(0.4f));
+
+    auto const pausedStill = tracker.samplePosition(trackedActor, 10.4, true);
+    REQUIRE(pausedStill.has_value());
+    CHECK(pausedStill->pos.x == doctest::Approx(0.4f));
+
+    auto const resumed = tracker.samplePosition(trackedActor, 10.9, false);
+    REQUIRE(resumed.has_value());
+    CHECK(resumed->alpha == doctest::Approx(0.9f));
+    CHECK(resumed->pos.x == doctest::Approx(0.9f));
+}
+
+TEST_CASE("EntitySpeedTracker snaps across teleports over 10 blocks") {
+    EntitySpeedTracker tracker;
+    constexpr int64_t  actorId = 105;
+
+    tracker.observeClient(actorId, {0.0f, 64.0f, 0.0f}, 30);
+    // Initial sample with far prevPos (> 10 blocks) also ignores stale prevPos.
+    tracker.recordServerSample(actorId, {1.0f, 64.0f, 0.0f}, {-20.0f, 64.0f, 0.0f}, 500, 20.0);
+    auto const sInit = tracker.samplePosition(actorId, 20.0, false);
+    REQUIRE(sInit.has_value());
+    CHECK(sInit->pos.x == doctest::Approx(1.0f));
+
+    // Subsequent jump > 10 blocks snaps prevPos to new serverPos instead of streaking.
+    tracker.recordServerSample(actorId, {15.0f, 64.0f, 0.0f}, {1.0f, 64.0f, 0.0f}, 501, 21.0);
+    auto const sTeleport = tracker.samplePosition(actorId, 21.25, false);
+    REQUIRE(sTeleport.has_value());
+    CHECK(sTeleport->pos.x == doctest::Approx(15.0f));
+}
+
+TEST_CASE("EntitySpeedTracker expires stale observations and supports removeActor and clear") {
+    EntitySpeedTracker tracker;
+
+    tracker.observeClient(1, {0.0f, 64.0f, 0.0f}, 100);
+    tracker.observeClient(2, {1.0f, 64.0f, 0.0f}, 130);
+    tracker.observeClient(3, {2.0f, 64.0f, 0.0f}, 145);
+
+    // At latestClientTick = 145: actor 1 (145 - 100 = 45 > 40) expires; actors 2 and 3 remain.
+    auto active = tracker.activeObservedIds(145);
+    std::sort(active.begin(), active.end());
+    CHECK(active == std::vector<int64_t>{2, 3});
+    CHECK_FALSE(tracker.samplePosition(1, 0.0, true).has_value());
+
+    // Clock rewind > 40 ticks also prunes stale future observations.
+    auto afterRewind = tracker.activeObservedIds(50);
+    CHECK(afterRewind.empty());
+    CHECK(tracker.empty());
+
+    tracker.observeClient(4, {0.0f, 64.0f, 0.0f}, 60);
+    tracker.observeClient(5, {0.0f, 64.0f, 0.0f}, 60);
+    tracker.removeActor(4);
+    CHECK_FALSE(tracker.samplePosition(4, 0.0, true).has_value());
+    CHECK(tracker.samplePosition(5, 0.0, true).has_value());
     tracker.clear();
     CHECK(tracker.empty());
 }

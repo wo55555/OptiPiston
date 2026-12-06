@@ -25,6 +25,9 @@ void refreshWorldSpeed();
 // Visual tick for the local world, independent of client movement detachment and world pause.
 [[nodiscard]] core::ClockSample worldVisualClock(::Level const& level);
 
+// Visual time (tick - 1 + partial) when the world visual clock is detached from client ticks.
+[[nodiscard]] std::optional<double> latestDetachedVisualTime();
+
 [[nodiscard]] bool                                  hookEntityMovement(bool enable);
 [[nodiscard]] std::optional<core::ClockSample>      pistonVisualClock();
 [[nodiscard]] std::optional<core::PistonMotionInfo> queryPistonMotion(core::BlockPos3i const& pistonPos);

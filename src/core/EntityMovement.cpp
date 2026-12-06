@@ -17,6 +17,20 @@ constexpr double  kMaxUnboundWaitVis  = 2.0;
 constexpr int64_t kMaxUnboundWaitTick = 3;
 constexpr int64_t kMaxLegAgeTicks     = 60;
 
+constexpr size_t  kMaxTrackedSpeedActors    = 2048;
+constexpr int64_t kMaxClientObserveAgeTicks = 40;
+constexpr float   kTeleportGuardDistSq      = 100.0f;
+constexpr double  kMinTickDurationVisual    = 0.05;
+
+bool isFiniteVec3(Vec3f const& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+float distSq(Vec3f const& a, Vec3f const& b) noexcept {
+    float const dx = a.x - b.x;
+    float const dy = a.y - b.y;
+    float const dz = a.z - b.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
 Vec3f add(Vec3f const& a, Vec3f const& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 
 Vec3f sub(Vec3f const& a, Vec3f const& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -193,5 +207,101 @@ void EntityPushTracker::prune(int64_t nativeTick) {
 void EntityPushTracker::clear() { mActors.clear(); }
 
 bool EntityPushTracker::empty() const noexcept { return mActors.empty(); }
+
+void EntitySpeedTracker::observeClient(int64_t actorId, Vec3f const& fallbackPos, int64_t clientTick) {
+    auto it = mActors.find(actorId);
+    if (it != mActors.end()) {
+        it->second.lastClientTick = clientTick;
+        return;
+    }
+    if (mActors.size() >= kMaxTrackedSpeedActors || !isFiniteVec3(fallbackPos)) return;
+    Entry entry{};
+    entry.fallbackPos     = fallbackPos;
+    entry.lastClientTick  = clientTick;
+    entry.hasServerSample = false;
+    mActors.emplace(actorId, entry);
+}
+
+std::vector<int64_t> EntitySpeedTracker::activeObservedIds(int64_t latestClientTick) {
+    std::vector<int64_t> ids;
+    ids.reserve(mActors.size());
+    for (auto it = mActors.begin(); it != mActors.end();) {
+        int64_t const last = it->second.lastClientTick;
+        if (latestClientTick > last + kMaxClientObserveAgeTicks
+            || last > latestClientTick + kMaxClientObserveAgeTicks) {
+            it = mActors.erase(it);
+        } else {
+            ids.push_back(it->first);
+            ++it;
+        }
+    }
+    return ids;
+}
+
+void EntitySpeedTracker::recordServerSample(
+    int64_t      actorId,
+    Vec3f const& serverPos,
+    Vec3f const& serverPrevPos,
+    int64_t      serverTick,
+    double       visualTime
+) {
+    if (!isFiniteVec3(serverPos) || !std::isfinite(visualTime)) return;
+    auto it = mActors.find(actorId);
+    if (it == mActors.end()) return;
+
+    auto& entry = it->second;
+    if (!entry.hasServerSample) {
+        entry.prevPos    = (isFiniteVec3(serverPrevPos) && distSq(serverPrevPos, serverPos) <= kTeleportGuardDistSq)
+                             ? serverPrevPos
+                             : serverPos;
+        entry.currPos    = serverPos;
+        entry.serverTick = serverTick;
+        entry.tickStartVisualTime = visualTime;
+        entry.tickDurationVisual  = 1.0;
+        entry.hasServerSample     = true;
+        return;
+    }
+
+    if (serverTick > entry.serverTick) {
+        entry.prevPos          = distSq(entry.currPos, serverPos) > kTeleportGuardDistSq ? serverPos : entry.currPos;
+        double const  dt       = visualTime - entry.tickStartVisualTime;
+        int64_t const tickSpan = serverTick - entry.serverTick;
+        if (dt > kMinTickDurationVisual && tickSpan > 0) {
+            double const perTick     = dt / static_cast<double>(tickSpan);
+            entry.tickDurationVisual = std::clamp(perTick, 0.5, 2.0);
+        } else {
+            entry.tickDurationVisual = 1.0;
+        }
+        entry.currPos             = serverPos;
+        entry.serverTick          = serverTick;
+        entry.tickStartVisualTime = visualTime;
+    } else if (serverTick == entry.serverTick) {
+        entry.currPos = serverPos;
+    }
+}
+
+void EntitySpeedTracker::removeActor(int64_t actorId) { mActors.erase(actorId); }
+
+std::optional<EntitySpeedResult>
+EntitySpeedTracker::samplePosition(int64_t actorId, double visualTime, bool paused) const {
+    auto it = mActors.find(actorId);
+    if (it == mActors.end()) return std::nullopt;
+
+    auto const& entry = it->second;
+    if (!entry.hasServerSample) {
+        if (paused) return EntitySpeedResult{entry.fallbackPos, 0, 1.0f};
+        return std::nullopt;
+    }
+
+    double const dur   = entry.tickDurationVisual > kMinTickDurationVisual ? entry.tickDurationVisual : 1.0;
+    float const  alpha = std::isfinite(visualTime)
+                           ? std::clamp(static_cast<float>((visualTime - entry.tickStartVisualTime) / dur), 0.0f, 1.0f)
+                           : 1.0f;
+    return EntitySpeedResult{lerp(entry.prevPos, entry.currPos, alpha), entry.serverTick, alpha};
+}
+
+void EntitySpeedTracker::clear() { mActors.clear(); }
+
+bool EntitySpeedTracker::empty() const noexcept { return mActors.empty(); }
 
 } // namespace optipiston::core

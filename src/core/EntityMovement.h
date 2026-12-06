@@ -75,4 +75,44 @@ private:
     std::unordered_map<int64_t, std::vector<Leg>> mActors;
 };
 
+struct EntitySpeedResult {
+    Vec3f   pos{};
+    int64_t serverTick{};
+    float   alpha{};
+};
+
+// Smoothly interpolates general entity positions across server ticks when world speed
+// detaches visual time from client ticks.
+class EntitySpeedTracker {
+public:
+    void                               observeClient(int64_t actorId, Vec3f const& fallbackPos, int64_t clientTick);
+    [[nodiscard]] std::vector<int64_t> activeObservedIds(int64_t latestClientTick);
+    void                               recordServerSample(
+                                      int64_t      actorId,
+                                      Vec3f const& serverPos,
+                                      Vec3f const& serverPrevPos,
+                                      int64_t      serverTick,
+                                      double       visualTime
+                                  );
+    void removeActor(int64_t actorId);
+    [[nodiscard]] std::optional<EntitySpeedResult>
+                       samplePosition(int64_t actorId, double visualTime, bool paused) const;
+    void               clear();
+    [[nodiscard]] bool empty() const noexcept;
+
+private:
+    struct Entry {
+        Vec3f   prevPos{};
+        Vec3f   currPos{};
+        Vec3f   fallbackPos{};
+        int64_t lastClientTick{};
+        int64_t serverTick{};
+        double  tickStartVisualTime{0.0};
+        double  tickDurationVisual{1.0};
+        bool    hasServerSample{false};
+    };
+
+    std::unordered_map<int64_t, Entry> mActors;
+};
+
 } // namespace optipiston::core

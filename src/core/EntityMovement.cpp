@@ -171,8 +171,20 @@ Vec3f EntityPushTracker::visualOffset(
             nativePush = leg.prevNativePush;
         }
 
-        Vec3f const smoothPush = u <= 0.5f ? scale(leg.firstHalfDelta, u * 2.0f)
-                                           : add(leg.firstHalfDelta, scale(leg.secondHalfDelta, (u - 0.5f) * 2.0f));
+        Vec3f smoothPush{};
+        if (!leg.gotFirstHalf && leg.gotSecondHalf) {
+            float const len = std::sqrt(
+                leg.secondHalfDelta.x * leg.secondHalfDelta.x + leg.secondHalfDelta.y * leg.secondHalfDelta.y
+                + leg.secondHalfDelta.z * leg.secondHalfDelta.z
+            );
+            float const uContact = std::clamp(1.0f - len, 0.0f, 0.5f);
+            float const spanU    = 1.0f - uContact;
+            float const s = (u <= uContact || spanU <= 1e-5f) ? 0.0f : std::clamp((u - uContact) / spanU, 0.0f, 1.0f);
+            smoothPush    = scale(leg.secondHalfDelta, s);
+        } else {
+            smoothPush = u <= 0.5f ? scale(leg.firstHalfDelta, u * 2.0f)
+                                   : add(leg.firstHalfDelta, scale(leg.secondHalfDelta, (u - 0.5f) * 2.0f));
+        }
 
         totalOffset = add(totalOffset, sub(smoothPush, nativePush));
 

@@ -530,7 +530,8 @@ LL_TYPE_INSTANCE_HOOK(
     }
 
     auto const sandMode = core::entitySettings().sandMode.load(std::memory_order_relaxed);
-    if (sandMode == core::SandSyncMode::Server && gLocalServerTicking.load(std::memory_order_acquire)) {
+    if (sandMode == core::SandSyncMode::Server && gLocalServerTicking.load(std::memory_order_acquire)
+        && !core::isPlaybackClockActive()) {
         return;
     }
 
@@ -698,7 +699,7 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     if (this->getEntityTypeId() == ::ActorType::FallingBlock && this->mLevel && this->getLevel().isClientSide()) {
         if (core::entitySettings().sandMode.load(std::memory_order_relaxed) == core::SandSyncMode::Server
-            && gLocalServerTicking.load(std::memory_order_acquire)) {
+            && gLocalServerTicking.load(std::memory_order_acquire) && !core::isPlaybackClockActive()) {
             return origin(a);
         }
         if (auto const sample = worldVisualClock(this->getLevel()); sample.partial) {

@@ -6,7 +6,11 @@
 #include "core/Segment.h"
 #include "core/Settings.h"
 
+#include <playback_sdk.hpp>
+#include <testing.hpp>
+
 #include <limits>
+#include <optional>
 #include <vector>
 
 using namespace optipiston::core;
@@ -357,35 +361,127 @@ TEST_CASE("clock tracker advances once per tick") {
     CHECK(tracker.advance(2));
 }
 
-TEST_CASE("external clock overrides until cleared") {
-    ExternalClock clock;
-    CHECK_FALSE(clock.sample().has_value());
-    clock.set(42, 7);
-    auto const sample = clock.sample();
-    REQUIRE(sample.has_value());
-    CHECK(sample->tick == 42);
-    CHECK(sample->epoch == 7);
-    CHECK(sample->external);
-    clock.clear();
-    CHECK_FALSE(clock.sample().has_value());
+TEST_CASE("playback clock is inactive when unloaded, unsupported, idle or recording") {
+    playback::sdk::testing::FakePlayback fake;
+    fake.setLoaded(true);
+    fake.setSupported(true);
+    fake.setReplay(false);
+    fake.setRecording(false);
+    fake.setExporting(false);
+
+    CHECK_FALSE(samplePlaybackClock().has_value());
+    CHECK_FALSE(isPlaybackClockActive());
+
+    fake.setRecording(true);
+    CHECK_FALSE(samplePlaybackClock().has_value());
+    CHECK_FALSE(isPlaybackClockActive());
+
+    fake.setRecording(false);
+    fake.setReplay(true);
+    fake.setLoaded(false);
+    CHECK_FALSE(samplePlaybackClock().has_value());
+    CHECK_FALSE(isPlaybackClockActive());
+
+    fake.setLoaded(true);
+    fake.setSupported(false);
+    CHECK_FALSE(samplePlaybackClock().has_value());
+    CHECK_FALSE(isPlaybackClockActive());
 }
 
-TEST_CASE("external partial is kept, rejected out of range and dropped on clear") {
-    ExternalClock clock;
-    clock.set(10, 1);
-    CHECK_FALSE(clock.sample()->partial.has_value());
-    clock.setPartial(0.25f);
-    REQUIRE(clock.sample()->partial.has_value());
-    CHECK(*clock.sample()->partial == doctest::Approx(0.25f));
-    CHECK(visualTime(clock.sample()->tick, *clock.sample()->partial) == doctest::Approx(9.25));
-    clock.setPartial(1.5f);
-    CHECK_FALSE(clock.sample()->partial.has_value());
-    clock.setPartial(std::numeric_limits<float>::quiet_NaN());
-    CHECK_FALSE(clock.sample()->partial.has_value());
-    clock.setPartial(0.5f);
-    clock.clear();
-    clock.set(11, 2);
-    CHECK_FALSE(clock.sample()->partial.has_value());
+TEST_CASE("playback clock samples replay tick, epoch and exporting state") {
+    playback::sdk::testing::FakePlayback fake;
+    fake.setLoaded(true);
+    fake.setSupported(true);
+    fake.setReplay(true);
+    fake.setCurrentTick(42);
+    fake.bumpSeekGeneration();
+
+    CHECK(isPlaybackClockActive());
+    auto const sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    CHECK(sample->tick == 42);
+    CHECK(sample->epoch == fake.state().seekGeneration);
+    CHECK(sample->external);
+    CHECK_FALSE(sample->partial.has_value());
+
+    fake.setReplay(false);
+    CHECK_FALSE(samplePlaybackClock().has_value());
+    CHECK_FALSE(isPlaybackClockActive());
+
+    fake.setExporting(true);
+    CHECK(isPlaybackClockActive());
+}
+
+TEST_CASE("playback tick alpha sets partial, rejects out of range and clears") {
+    playback::sdk::testing::FakePlayback fake;
+    fake.setLoaded(true);
+    fake.setSupported(true);
+    fake.setReplay(true);
+    fake.setCurrentTick(10);
+
+    auto sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    CHECK_FALSE(sample->partial.has_value());
+
+    fake.setTickAlpha(0.25f);
+    sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    REQUIRE(sample->partial.has_value());
+    CHECK(*sample->partial == doctest::Approx(0.25f));
+    CHECK(visualTime(sample->tick, *sample->partial) == doctest::Approx(9.25));
+
+    fake.setTickAlpha(1.5f);
+    sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    CHECK_FALSE(sample->partial.has_value());
+
+    fake.setTickAlpha(-0.1f);
+    sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    CHECK_FALSE(sample->partial.has_value());
+
+    fake.setTickAlpha(std::numeric_limits<float>::quiet_NaN());
+    sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    CHECK_FALSE(sample->partial.has_value());
+
+    fake.setTickAlpha(0.5f);
+    sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    REQUIRE(sample->partial.has_value());
+    CHECK(*sample->partial == doctest::Approx(0.5f));
+
+    fake.setTickAlpha(std::nullopt);
+    sample = samplePlaybackClock();
+    REQUIRE(sample.has_value());
+    CHECK_FALSE(sample->partial.has_value());
+}
+
+TEST_CASE("playback seek and exit invalidate clock tracker") {
+    playback::sdk::testing::FakePlayback fake;
+    fake.setLoaded(true);
+    fake.setSupported(true);
+    fake.setReplay(true);
+    fake.setCurrentTick(10);
+
+    ClockTracker tracker;
+    auto const   initial = samplePlaybackClock();
+    REQUIRE(initial.has_value());
+    CHECK_FALSE(tracker.invalidated(*initial));
+
+    fake.setCurrentTick(11);
+    auto const advanced = samplePlaybackClock();
+    REQUIRE(advanced.has_value());
+    CHECK_FALSE(tracker.invalidated(*advanced));
+
+    fake.bumpSeekGeneration();
+    auto const sought = samplePlaybackClock();
+    REQUIRE(sought.has_value());
+    CHECK(tracker.invalidated(*sought));
+
+    fake.setReplay(false);
+    CHECK_FALSE(samplePlaybackClock().has_value());
+    CHECK(tracker.invalidated({12, 0, false}));
 }
 
 TEST_CASE("presets step to neighbours and stop at the ends") {

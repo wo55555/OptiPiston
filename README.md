@@ -65,7 +65,7 @@ Download `OptiPiston-mc<line>-windows-x64.zip` for your line (for example `OptiP
 - **Clean hand-off**: A pushed block stays drawn until its real block has been re-meshed, which avoids gaps, ghost copies, and overlap where it lands.
 - **Stable heads**: Each cell draws exactly one piston head, and a piston that is itself being pushed follows its moving body.
 - **World speed**: Pauses a singleplayer world or runs it at 0.01x–100x, with optional fixed player movement speed, sound pitch and particle scaling.
-- **External clock API**: Replay and recording mods can drive the animation clock through a small C API, so pause, seek, and speed changes stay in sync.
+- **Playback integration**: Automatically syncs piston animations with [Playback](https://github.com/wo55555/Playback) replay clocks via [playback-sdk](https://github.com/wo55555/playback-sdk), keeping pause, seek, speed changes, and exports in sync.
 - **Bilingual**: English and Simplified Chinese command output.
 
 ## Commands
@@ -134,23 +134,6 @@ The configuration lives at `mods/OptiPiston/config/config.json` and is kept acro
 | `worldSpeed.particles`       | Scale particles with world speed.                              |
 | `worldSpeed.normalMovement`  | Keep local player movement at normal speed when world speed changes or is paused. Config-only; enabled by default. |
 | `command.command`            | Name of the client command.                                    |
-
-## For Mod Developers
-
-OptiPiston exports a C API named `optipiston_get_api`. Include [`include/optipiston/api.hpp`](include/optipiston/api.hpp) and look it up at runtime, so OptiPiston stays an optional dependency:
-
-```cpp
-#include "optipiston/api.hpp"
-
-if (auto const* api = optipiston::Api::find()) {
-    optipiston::ExternalClockLease clock{api};
-    // Bump epoch on every jump: seek, clock switch, or export start.
-    clock.push(tick, epoch);
-    api->set_external_partial(partialTick);
-}
-```
-
-API v1 also reads and writes the piston toggle and duration. Setters clamp to the supported range and persist to the configuration.
 
 ## Compatibility
 

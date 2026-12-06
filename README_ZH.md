@@ -65,7 +65,7 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 - **平滑衔接**：被推方块在真实方块完成重新建网格前持续绘制，避免落位时出现空洞、重影或重叠。
 - **稳定的活塞头**：每格只绘制一个活塞头；被推动的活塞会随其移动中的机身一起绘制。
 - **世界变速**：可暂停单人世界，或以 0.01x–100x 运行。可选保持玩家移动速度不变，以及同步缩放声音音调和粒子。
-- **外部时钟 API**：回放、录制类模组可以通过简单的 C API 驱动动画时钟，使暂停、跳转和倍速保持同步。
+- **Playback 联动**：通过 [playback-sdk](https://github.com/wo55555/playback-sdk) 自动同步 [Playback](https://github.com/wo55555/Playback) 的回放时钟，使暂停、跳转、倍速与导出保持同步。
 - **双语**：命令输出提供英文和简体中文。
 
 ## 命令
@@ -134,23 +134,6 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 | `worldSpeed.particles`       | 粒子随世界速度缩放。                                   |
 | `worldSpeed.normalMovement`  | 世界暂停或变速时保持本地玩家的正常移动速度，默认开启，仅通过配置文件设置。 |
 | `command.command`            | 客户端命令名。                                         |
-
-## 模组开发者
-
-OptiPiston 导出名为 `optipiston_get_api` 的 C API。引入 [`include/optipiston/api.hpp`](include/optipiston/api.hpp) 并在运行时查找，OptiPiston 即可保持为可选依赖：
-
-```cpp
-#include "optipiston/api.hpp"
-
-if (auto const* api = optipiston::Api::find()) {
-    optipiston::ExternalClockLease clock{api};
-    // Bump epoch on every jump: seek, clock switch, or export start.
-    clock.push(tick, epoch);
-    api->set_external_partial(partialTick);
-}
-```
-
-API v1 还可以读写活塞动画开关和时长；设置值会限制在支持范围内并写入配置。
 
 ## 兼容性
 

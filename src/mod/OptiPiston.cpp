@@ -1,6 +1,5 @@
 #include "mod/OptiPiston.h"
 
-#include "core/Clock.h"
 #include "core/Limits.h"
 #include "core/Settings.h"
 #include "mod/command/Command.h"
@@ -136,7 +135,6 @@ bool OptiPiston::enable() {
     impl->mListeners.emplace(bus.emplaceListener<ll::event::ClientExitLevelEvent>([](auto&&) {
         core::worldSpeedSettings().requested.store(1.0f);
         core::worldSpeedSettings().paused.store(false);
-        core::externalClock().clear();
     }));
     impl->mListeners.emplace(bus.emplaceListener<ll::event::ClientLevelTickEvent>([](auto&&) {
         platform::refreshWorldSpeed();

@@ -1,8 +1,6 @@
 #pragma once
 
-#include <atomic>
 #include <cstdint>
-#include <mutex>
 #include <optional>
 
 namespace optipiston::core {
@@ -16,29 +14,11 @@ struct ClockSample {
     std::optional<float> partial;
 };
 
-// Clock pushed by another mod (e.g. a replay); overrides the local level tick while set.
-class ExternalClock {
-public:
-    void set(int64_t tick, uint64_t epoch) noexcept;
-    // Empty or out of [0, 1] falls back to the native render alpha.
-    void                                     setPartial(std::optional<float> partial) noexcept;
-    void                                     clear() noexcept;
-    [[nodiscard]] std::optional<ClockSample> sample() const noexcept;
+// Samples Playback's replay clock via playback-sdk while a replay session is active.
+[[nodiscard]] std::optional<ClockSample> samplePlaybackClock() noexcept;
 
-private:
-    // Seqlock: render hooks read this many times per frame, so readers never take the writers' mutex.
-    void beginWrite() noexcept;
-    void endWrite() noexcept;
-
-    std::mutex            mWriteMutex;
-    std::atomic<uint64_t> mSeq{0};
-    std::atomic<bool>     mActive{};
-    std::atomic<int64_t>  mTick{};
-    std::atomic<uint64_t> mEpoch{};
-    std::atomic<float>    mPartial{-1.0f}; // negative: none
-};
-
-[[nodiscard]] ExternalClock& externalClock() noexcept;
+// True while Playback drives the simulation clock (active replay or export).
+[[nodiscard]] bool isPlaybackClockActive() noexcept;
 
 // Visual tick clock used while the client simulation timer is paused or stays unscaled.
 class WorldVisualClock {

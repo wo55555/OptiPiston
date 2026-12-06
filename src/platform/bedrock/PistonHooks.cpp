@@ -4090,10 +4090,10 @@ void probeRealFrameEnd() {
 }
 #endif
 
-// An external clock (e.g. a replay) wins; in a live world the client level tick runs 1:1 with redstone.
+// A Playback replay clock wins; in a live world the client level tick runs 1:1 with redstone.
 std::optional<core::ClockSample> sampleVisualClock() {
     OPTIPISTON_PROBE_DO(++tClockCalls;)
-    if (auto external = core::externalClock().sample()) return external;
+    if (auto playback = core::samplePlaybackClock()) return playback;
     auto  client = ll::service::getClientInstance();
     auto* player = client ? client->getLocalPlayer() : nullptr;
     if (!player) return std::nullopt;
@@ -6713,28 +6713,49 @@ LL_TYPE_INSTANCE_HOOK(
 }
 
 #if OPTIPISTON_MC >= 2620
+// Match post-prologue bytes (+14) so hook installation still succeeds if another mod hooked the entry first.
 #if OPTIPISTON_MC == 2620
-#define OPTIPISTON_PROMOTE_SIG                                                                                         \
-    "56 57 53 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 31 E0 48 89 44 24 38 0F B6 41 09 3C 01"_sig
+#define OPTIPISTON_PROMOTE_TAIL_SIG "48 31 E0 48 89 44 24 38 0F B6 41 09 3C 01"_sig
 #else
-#define OPTIPISTON_PROMOTE_SIG                                                                                         \
-    "56 57 53 48 83 EC 30 48 8B 05 ?? ?? ?? ?? 48 31 E0 48 89 44 24 28 0F B6 41 09 3C 01"_sig
+#define OPTIPISTON_PROMOTE_TAIL_SIG "48 31 E0 48 89 44 24 28 0F B6 41 09 3C 01"_sig
 #endif
-struct PromoteHookTag {};
+struct OptiPistonPromoteHook {
+    static constexpr std::ptrdiff_t kTailOffset = 14;
+    using Fn                                    = bool (*)(void*);
 
-LL_TYPE_STATIC_HOOK(
-    OptiPistonPromoteHook,
-    ll::memory::HookPriority::Normal,
-    PromoteHookTag,
-    OPTIPISTON_PROMOTE_SIG,
-    void,
-    void* instanced
-) {
-    origin(instanced);
-    if (smoothPistonRenderEnabled()) {
-        optipiston::subchunk_detail::evictStaleInstancedIfSharedEmpty(instanced);
+    static inline ll::memory::FuncPtr target{};
+    static inline ll::memory::FuncPtr origin{};
+
+    static bool detour(void* instanced) {
+        bool const promoted = reinterpret_cast<Fn>(origin)(instanced);
+        if (smoothPistonRenderEnabled()) {
+            optipiston::subchunk_detail::evictStaleInstancedIfSharedEmpty(instanced);
+        }
+        return promoted;
     }
-}
+
+    static int hook() {
+        auto* tail = static_cast<std::byte*>(OPTIPISTON_PROMOTE_TAIL_SIG.resolve(true));
+        if (!tail) return -1;
+        target = tail - kTailOffset;
+        return ll::memory::hook(
+            target,
+            reinterpret_cast<ll::memory::FuncPtr>(&detour),
+            &origin,
+            ll::memory::HookPriority::Normal
+        );
+    }
+
+    static bool unhook() {
+        if (!target) return false;
+        bool const ok = ll::memory::unhook(target, reinterpret_cast<ll::memory::FuncPtr>(&detour));
+        if (ok) {
+            target = nullptr;
+            origin = nullptr;
+        }
+        return ok;
+    }
+};
 #endif
 #endif
 

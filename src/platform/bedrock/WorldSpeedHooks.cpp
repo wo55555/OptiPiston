@@ -651,7 +651,7 @@ void unhookFallingBlocks() {
 
 char const* computeBlocker() {
     if (!gInstalled.load(std::memory_order_acquire)) return "optipiston.worldSpeed.unavailable";
-    if (core::externalClock().sample()) return "optipiston.worldSpeed.externalClock";
+    if (core::isPlaybackClockActive()) return "optipiston.worldSpeed.externalClock";
     auto  client = ll::service::getClientInstance();
     auto* player = client ? client->getLocalPlayer() : nullptr;
     if (!player) return "optipiston.worldSpeed.noWorld";

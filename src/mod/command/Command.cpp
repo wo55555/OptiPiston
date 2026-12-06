@@ -118,6 +118,26 @@ void setEntityWorldSpeedSync(CommandOutput& output, bool enabled) {
     output.success("optipiston.command.entity.speed"_tr(onOff(enabled)));
 }
 
+std::string sandModeName(core::SandSyncMode mode) {
+    switch (mode) {
+    case core::SandSyncMode::Off:
+        return "optipiston.command.sand.off"_tr();
+    case core::SandSyncMode::Predict:
+        return "optipiston.command.sand.predict"_tr();
+    case core::SandSyncMode::Server:
+        return "optipiston.command.sand.server"_tr();
+    }
+    return "optipiston.command.sand.predict"_tr();
+}
+
+void setEntitySandMode(CommandOutput& output, core::SandSyncMode mode) {
+    OptiPiston::getInstance().updateConfig([mode](auto& config) {
+        if (!config.entity) config.entity.emplace();
+        config.entity->sandMode = mode;
+    });
+    output.success("optipiston.command.entity.sand"_tr(sandModeName(mode)));
+}
+
 } // namespace
 
 void registerCommands(std::string const& name) {
@@ -206,6 +226,15 @@ void registerCommands(std::string const& name) {
     command.overload().text("entity").text("speed").text("off").execute(
         [](CommandOrigin const&, CommandOutput& output) { setEntityWorldSpeedSync(output, false); }
     );
+    command.overload().text("entity").text("sand").text("off").execute([](CommandOrigin const&, CommandOutput& output) {
+        setEntitySandMode(output, core::SandSyncMode::Off);
+    });
+    command.overload().text("entity").text("sand").text("predict").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setEntitySandMode(output, core::SandSyncMode::Predict); }
+    );
+    command.overload().text("entity").text("sand").text("server").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setEntitySandMode(output, core::SandSyncMode::Server); }
+    );
 
     command.overload<SpeedParams>().text("speed").required("value").execute(
         [](CommandOrigin const&, CommandOutput& output, SpeedParams const& params) {
@@ -255,7 +284,11 @@ void registerCommands(std::string const& name) {
             )
         );
         output.success(
-            "optipiston.command.status.entity"_tr(onOff(entity.pistonPush.load()), onOff(entity.worldSpeedSync.load()))
+            "optipiston.command.status.entity"_tr(
+                onOff(entity.pistonPush.load()),
+                onOff(entity.worldSpeedSync.load()),
+                sandModeName(entity.sandMode.load())
+            )
         );
         output.success(
             "optipiston.command.status.world"_tr(

@@ -463,14 +463,33 @@ struct FallingBlockSync {
     }
 };
 
+struct PredictFallingState {
+    ::Vec3  predictedPos{};
+    int64_t lastClientTick{};
+};
+
+struct PredictFallingSync {
+    ::Level const*                                 level{};
+    std::optional<int64_t>                         lastClientTick;
+    std::unordered_map<int64, PredictFallingState> actors;
+
+    void reset() {
+        level = nullptr;
+        lastClientTick.reset();
+        actors.clear();
+    }
+};
+
 std::mutex           gFallingBlockMutex;
 FallingBlockSync     gFallingBlocks;
+PredictFallingSync   gPredictFalling;
 std::atomic_bool     gFallingSteppedValid{false};
 std::atomic<int64_t> gFallingSteppedVisualTick{0};
 
 void resetFallingBlockSync() {
     std::lock_guard const guard(gFallingBlockMutex);
     gFallingBlocks.reset();
+    gPredictFalling.reset();
     gFallingSteppedValid.store(false, std::memory_order_relaxed);
 }
 
@@ -510,6 +529,11 @@ LL_TYPE_INSTANCE_HOOK(
         return;
     }
 
+    auto const sandMode = core::entitySettings().sandMode.load(std::memory_order_relaxed);
+    if (sandMode == core::SandSyncMode::Server && gLocalServerTicking.load(std::memory_order_acquire)) {
+        return;
+    }
+
     auto const sample = worldVisualClock(level);
     if (!sample.partial) {
         {
@@ -518,8 +542,60 @@ LL_TYPE_INSTANCE_HOOK(
                 gFallingBlocks.reset();
                 gFallingSteppedValid.store(false, std::memory_order_relaxed);
             }
+            if (sandMode != core::SandSyncMode::Predict && gPredictFalling.level == &level
+                && (gPredictFalling.lastClientTick || !gPredictFalling.actors.empty())) {
+                gPredictFalling.reset();
+            }
+        }
+        if (sandMode != core::SandSyncMode::Predict || this->mState != ::FallingBlockActor::State::Falling) {
+            if (sandMode == core::SandSyncMode::Predict) {
+                auto const            actorId = this->getOrCreateUniqueID().rawID;
+                std::lock_guard const guard(gFallingBlockMutex);
+                gPredictFalling.actors.erase(actorId);
+            }
+            origin(tickDelegate);
+            return;
+        }
+        auto state = this->getEntityContext().tryGetComponent<::StateVectorComponent>();
+        if (!state) {
+            origin(tickDelegate);
+            return;
+        }
+        auto const            clientTick = static_cast<int64_t>(level.getCurrentTick().tickID);
+        auto const            actorId    = this->getOrCreateUniqueID().rawID;
+        std::optional<::Vec3> prevPredictedPos;
+        {
+            std::lock_guard const guard(gFallingBlockMutex);
+            if (gPredictFalling.level != &level) {
+                gPredictFalling.reset();
+                gPredictFalling.level = &level;
+            }
+            if (gPredictFalling.lastClientTick != clientTick) {
+                std::erase_if(gPredictFalling.actors, [clientTick](auto const& entry) {
+                    return entry.second.lastClientTick < clientTick - 40;
+                });
+                gPredictFalling.lastClientTick = clientTick;
+            }
+            if (auto const it = gPredictFalling.actors.find(actorId); it != gPredictFalling.actors.end()) {
+                if (it->second.lastClientTick == clientTick - 1) {
+                    float const d2 = distSquared(state->mPos.get(), it->second.predictedPos);
+                    if (d2 > 0.0f && d2 < 0.25f) {
+                        prevPredictedPos = it->second.predictedPos;
+                    }
+                }
+            }
         }
         origin(tickDelegate);
+        auto                  postState = this->getEntityContext().tryGetComponent<::StateVectorComponent>();
+        std::lock_guard const guard(gFallingBlockMutex);
+        if (this->mRemoved || !postState) {
+            gPredictFalling.actors.erase(actorId);
+            return;
+        }
+        if (prevPredictedPos) {
+            postState->mPosPrev.get() = *prevPredictedPos;
+        }
+        gPredictFalling.actors[actorId] = PredictFallingState{postState->mPos.get(), clientTick};
         return;
     }
 
@@ -531,6 +607,9 @@ LL_TYPE_INSTANCE_HOOK(
     int steps = 0;
     {
         std::lock_guard const guard(gFallingBlockMutex);
+        if (gPredictFalling.lastClientTick || !gPredictFalling.actors.empty()) {
+            gPredictFalling.reset();
+        }
         if (gFallingBlocks.level != &level) {
             gFallingBlocks.reset();
             gFallingBlocks.level = &level;
@@ -618,6 +697,10 @@ LL_TYPE_INSTANCE_HOOK(
     float a
 ) {
     if (this->getEntityTypeId() == ::ActorType::FallingBlock && this->mLevel && this->getLevel().isClientSide()) {
+        if (core::entitySettings().sandMode.load(std::memory_order_relaxed) == core::SandSyncMode::Server
+            && gLocalServerTicking.load(std::memory_order_acquire)) {
+            return origin(a);
+        }
         if (auto const sample = worldVisualClock(this->getLevel()); sample.partial) {
             float alpha = *sample.partial;
             // If WorldVisualClock already crossed to the next visual tick between 20 Hz client ticks, clamp at 1
@@ -768,6 +851,8 @@ std::optional<double> latestDetachedVisualTime() {
     if (!gVisualClockDetached.load(std::memory_order_acquire)) return std::nullopt;
     return gLatestDetachedVisualTime.load(std::memory_order_relaxed);
 }
+
+bool isLocalServerTicking() noexcept { return gLocalServerTicking.load(std::memory_order_acquire); }
 
 bool hookWorldSpeed(bool enable) {
     auto& logger = ll::mod::NativeMod::current()->getLogger();

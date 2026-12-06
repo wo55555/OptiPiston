@@ -22,6 +22,11 @@ constexpr int64_t kMaxClientObserveAgeTicks = 40;
 constexpr float   kTeleportGuardDistSq      = 100.0f;
 constexpr double  kMinTickDurationVisual    = 0.05;
 
+constexpr size_t  kMaxCorrectionPlayers  = 256;
+constexpr int64_t kMaxCorrectionTickGap  = 3;
+constexpr int64_t kMaxCorrectionPruneAge = 20;
+constexpr float   kMaxCorrectionDistSq   = 2.25f;
+
 bool isFiniteVec3(Vec3f const& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 float distSq(Vec3f const& a, Vec3f const& b) noexcept {
@@ -303,5 +308,51 @@ EntitySpeedTracker::samplePosition(int64_t actorId, double visualTime, bool paus
 void EntitySpeedTracker::clear() { mActors.clear(); }
 
 bool EntitySpeedTracker::empty() const noexcept { return mActors.empty(); }
+
+void PistonCorrectionWindow::recordPlayerPush(int64_t playerId, int64_t serverTick) {
+    auto it = mLastPushTick.find(playerId);
+    if (it != mLastPushTick.end()) {
+        it->second = serverTick;
+        return;
+    }
+    if (mLastPushTick.size() >= kMaxCorrectionPlayers) {
+        auto oldest = std::min_element(mLastPushTick.begin(), mLastPushTick.end(), [](auto const& a, auto const& b) {
+            return a.second < b.second;
+        });
+        if (oldest != mLastPushTick.end()) mLastPushTick.erase(oldest);
+    }
+    mLastPushTick.emplace(playerId, serverTick);
+}
+
+bool PistonCorrectionWindow::shouldSuppressCorrection(
+    int64_t      playerId,
+    int64_t      serverTick,
+    Vec3f const& serverPos,
+    Vec3f const& clientPos
+) const {
+    auto const it = mLastPushTick.find(playerId);
+    if (it == mLastPushTick.end()) return false;
+
+    int64_t const lastPushTick = it->second;
+    if (serverTick < lastPushTick || serverTick - lastPushTick > kMaxCorrectionTickGap) return false;
+    if (!isFiniteVec3(serverPos) || !isFiniteVec3(clientPos)) return false;
+
+    return distSq(serverPos, clientPos) <= kMaxCorrectionDistSq;
+}
+
+void PistonCorrectionWindow::prune(int64_t serverTick) {
+    for (auto it = mLastPushTick.begin(); it != mLastPushTick.end();) {
+        int64_t const lastPushTick = it->second;
+        if (serverTick - lastPushTick > kMaxCorrectionPruneAge || lastPushTick - serverTick > kMaxCorrectionPruneAge) {
+            it = mLastPushTick.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void PistonCorrectionWindow::clear() { mLastPushTick.clear(); }
+
+bool PistonCorrectionWindow::empty() const noexcept { return mLastPushTick.empty(); }
 
 } // namespace optipiston::core

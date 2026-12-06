@@ -18,8 +18,9 @@ struct PistonConfig {
 };
 
 struct EntityConfig {
-    std::optional<bool> pistonPush     = true;
-    std::optional<bool> worldSpeedSync = true;
+    std::optional<bool>               pistonPush     = true;
+    std::optional<bool>               worldSpeedSync = true;
+    std::optional<core::SandSyncMode> sandMode       = core::SandSyncMode::Predict;
 };
 
 struct WorldSpeedConfig {

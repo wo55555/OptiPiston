@@ -83,6 +83,13 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 | `/optipiston piston lighting on`       | 移动中的方块按它搬运的方块计算光照，支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪（默认）。 |
 | `/optipiston piston lighting off`      | 移动中的方块光照交给游戏原生处理。                     |
 | `/optipiston piston range <blocks>`    | 设置活塞优化范围（`0`–`1024` 格，`0` 为不限，默认 `128`）。 |
+| `/optipiston entity piston on`         | 开启平滑活塞推动实体与玩家（默认）。                   |
+| `/optipiston entity piston off`        | 活塞推动实体交由游戏原生处理。                         |
+| `/optipiston entity speed on`          | 开启世界变速下的实体位置平滑同步（默认）。             |
+| `/optipiston entity speed off`         | 在世界变速下保持游戏原生实体插值。                     |
+| `/optipiston entity sand off`          | 下落方块实体交由游戏原生处理。                         |
+| `/optipiston entity sand predict`      | 在服务端更新之间对下落方块进行本地预测（默认）。       |
+| `/optipiston entity sand server`       | 直接按服务端刻同步下落方块实体。                       |
 | `/optipiston speed <value>`            | 设置世界速度，范围 `0.01` 到 `100`。                   |
 | `/optipiston speed next`               | 切换到下一个世界速度预设。                             |
 | `/optipiston speed prev`               | 切换到上一个世界速度预设。                             |
@@ -108,6 +115,11 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
         "movingBlockLighting": true,
         "range": 128
     },
+    "entity": {
+        "pistonPush": true,
+        "worldSpeedSync": true,
+        "sandMode": "Predict"
+    },
     "worldSpeed": {
         "presets": [0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0, 50.0, 100.0],
         "audio": true,
@@ -129,6 +141,9 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 | `piston.interruptMode`       | `Corner` 模式下打断旧推动的方式：`Batch`（整批替换，默认）或 `Block`（单块替换）。       |
 | `piston.movingBlockLighting` | 移动中的方块按它搬运的方块计算光照（支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪）。 |
 | `piston.range`               | 活塞动画修复的最大距离（格，`0` 为不限，默认 `128`）。 |
+| `entity.pistonPush`          | 使实体随平滑活塞动画一起平滑推动。                     |
+| `entity.worldSpeedSync`      | 在世界变速时同步非玩家实体的平滑插值。                 |
+| `entity.sandMode`            | 下落方块同步模式：`Off`、`Predict`（默认）或 `Server`。 |
 | `worldSpeed.presets`         | `speed next` / `speed prev` 循环的速度。               |
 | `worldSpeed.audio`           | 声音播放随世界速度缩放。                               |
 | `worldSpeed.particles`       | 粒子随世界速度缩放。                                   |

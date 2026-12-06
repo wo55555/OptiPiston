@@ -20,6 +20,9 @@ enum class InterruptMode : uint8_t {
     Block  // end only the re-pushed block's earlier animation
 };
 
+// Client synchronization mode for falling block entities.
+enum class SandSyncMode : uint8_t { Off, Predict, Server };
+
 // Values the render and tick hooks read; written by commands and the external API.
 struct PistonSettings {
     std::atomic_bool           enabled{true};
@@ -35,8 +38,9 @@ struct PistonSettings {
 [[nodiscard]] PistonSettings& pistonSettings() noexcept;
 
 struct EntitySettings {
-    std::atomic_bool pistonPush{true};
-    std::atomic_bool worldSpeedSync{true};
+    std::atomic_bool          pistonPush{true};
+    std::atomic_bool          worldSpeedSync{true};
+    std::atomic<SandSyncMode> sandMode{SandSyncMode::Predict};
 };
 
 [[nodiscard]] EntitySettings& entitySettings() noexcept;

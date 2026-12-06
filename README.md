@@ -83,6 +83,13 @@ Download `OptiPiston-mc<line>-windows-x64.zip` for your line (for example `OptiP
 | `/optipiston piston lighting on`       | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX (default). |
 | `/optipiston piston lighting off`      | Leave a moving block's light to the game.                                    |
 | `/optipiston piston range <blocks>`    | Set the optimization range in blocks (`0`–`1024`, `0` for unlimited; default `128`). |
+| `/optipiston entity piston on`         | Smoothly push non-player entities and local players with pistons (default).  |
+| `/optipiston entity piston off`        | Leave entity piston pushing to the game.                                     |
+| `/optipiston entity speed on`          | Sync non-player entity motion with world speed changes (default).            |
+| `/optipiston entity speed off`         | Keep game default entity interpolation across world speed changes.           |
+| `/optipiston entity sand off`          | Leave falling block entities to the game.                                    |
+| `/optipiston entity sand predict`      | Predict falling block motion locally between server updates (default).       |
+| `/optipiston entity sand server`       | Synchronize falling block entities directly with server ticks.               |
 | `/optipiston speed <value>`            | Set world speed, from `0.01` to `100`.                                       |
 | `/optipiston speed next`               | Switch to the next world speed preset.                                       |
 | `/optipiston speed prev`               | Switch to the previous world speed preset.                                   |
@@ -108,6 +115,11 @@ The configuration lives at `mods/OptiPiston/config/config.json` and is kept acro
         "movingBlockLighting": true,
         "range": 128
     },
+    "entity": {
+        "pistonPush": true,
+        "worldSpeedSync": true,
+        "sandMode": "Predict"
+    },
     "worldSpeed": {
         "presets": [0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0, 50.0, 100.0],
         "audio": true,
@@ -129,6 +141,9 @@ The configuration lives at `mods/OptiPiston/config/config.json` and is kept acro
 | `piston.interruptMode`       | How `Corner` mode interrupts an active push: `Batch` (end the entire interrupted push as a whole; default) or `Block` (end only the re-pushed block's earlier animation). |
 | `piston.movingBlockLighting` | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX.  |
 | `piston.range`               | Max distance from the player in blocks for piston animation fixes (`0` for unlimited, default `128`). |
+| `entity.pistonPush`          | Smoothly push entities alongside piston animations.                                             |
+| `entity.worldSpeedSync`      | Sync non-player entity interpolation with world speed changes.                                  |
+| `entity.sandMode`            | Falling block synchronization mode: `Off`, `Predict` (default), or `Server`.                    |
 | `worldSpeed.presets`         | Speeds cycled by `speed next` / `speed prev`.                  |
 | `worldSpeed.audio`           | Scale sound playback with world speed.                         |
 | `worldSpeed.particles`       | Scale particles with world speed.                              |

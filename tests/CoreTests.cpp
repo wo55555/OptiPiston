@@ -919,3 +919,55 @@ TEST_CASE("EntitySpeedTracker expires stale observations and supports removeActo
     tracker.clear();
     CHECK(tracker.empty());
 }
+
+TEST_CASE("PistonCorrectionWindow suppresses small corrections within 3 server ticks of a push") {
+    PistonCorrectionWindow window;
+    CHECK(window.empty());
+
+    constexpr int64_t playerId = 42;
+    Vec3f const       serverPos{10.0f, 64.0f, -4.0f};
+
+    // Unrecorded player is never suppressed.
+    CHECK_FALSE(window.shouldSuppressCorrection(playerId, 100, serverPos, serverPos));
+
+    window.recordPlayerPush(playerId, 100);
+    CHECK_FALSE(window.empty());
+
+    // Distance <= 1.5 blocks within [0..3] ticks suppresses correction.
+    CHECK(window.shouldSuppressCorrection(playerId, 100, serverPos, {11.0f, 64.0f, -4.0f}));  // 1.0 block
+    CHECK(window.shouldSuppressCorrection(playerId, 101, serverPos, {10.0f, 65.49f, -4.0f})); // 1.49 blocks
+    CHECK(window.shouldSuppressCorrection(playerId, 103, serverPos, {10.0f, 64.0f, -2.5f}));  // exact 1.5 blocks
+
+    // Distance > 1.5 blocks is still corrected (teleports / large desync).
+    CHECK_FALSE(window.shouldSuppressCorrection(playerId, 101, serverPos, {11.51f, 64.0f, -4.0f}));
+    CHECK_FALSE(window.shouldSuppressCorrection(playerId, 102, serverPos, {15.0f, 64.0f, -4.0f}));
+
+    // Outside the [0..3] tick window (expired or rewound clock) is not suppressed.
+    CHECK_FALSE(window.shouldSuppressCorrection(playerId, 104, serverPos, {11.0f, 64.0f, -4.0f}));
+    CHECK_FALSE(window.shouldSuppressCorrection(playerId, 99, serverPos, {11.0f, 64.0f, -4.0f}));
+}
+
+TEST_CASE("PistonCorrectionWindow rejects non-finite positions and supports prune and clear") {
+    PistonCorrectionWindow window;
+    constexpr float        nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float        inf = std::numeric_limits<float>::infinity();
+
+    window.recordPlayerPush(1, 100);
+    CHECK_FALSE(window.shouldSuppressCorrection(1, 101, {nan, 64.0f, 0.0f}, {0.0f, 64.0f, 0.0f}));
+    CHECK_FALSE(window.shouldSuppressCorrection(1, 101, {0.0f, 64.0f, 0.0f}, {0.0f, inf, 0.0f}));
+
+    window.recordPlayerPush(2, 115);
+    window.recordPlayerPush(3, 150);
+
+    // At serverTick = 125: player 1 (125 - 100 = 25 > 20) and player 3 (150 - 125 = 25 > 20) are pruned;
+    // player 2 (125 - 115 = 10 <= 20) stays.
+    window.prune(125);
+    CHECK_FALSE(window.empty());
+    CHECK_FALSE(window.shouldSuppressCorrection(1, 101, {0.0f, 64.0f, 0.0f}, {0.0f, 64.0f, 0.0f}));
+    CHECK(window.shouldSuppressCorrection(2, 116, {0.0f, 64.0f, 0.0f}, {0.5f, 64.0f, 0.0f}));
+    CHECK_FALSE(window.shouldSuppressCorrection(3, 151, {0.0f, 64.0f, 0.0f}, {0.0f, 64.0f, 0.0f}));
+
+    window.clear();
+    CHECK(window.empty());
+    CHECK_FALSE(window.shouldSuppressCorrection(2, 116, {0.0f, 64.0f, 0.0f}, {0.5f, 64.0f, 0.0f}));
+}

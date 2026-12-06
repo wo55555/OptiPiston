@@ -79,6 +79,9 @@ void OptiPiston::applyConfig() {
     auto& entity = core::entitySettings();
     entity.pistonPush.store(config.entity ? config.entity->pistonPush.value_or(true) : true);
     entity.worldSpeedSync.store(config.entity ? config.entity->worldSpeedSync.value_or(true) : true);
+    entity.sandMode.store(
+        config.entity ? config.entity->sandMode.value_or(core::SandSyncMode::Predict) : core::SandSyncMode::Predict
+    );
 }
 
 void OptiPiston::updateConfig(std::function<void(configuration::Config&)> const& edit) {

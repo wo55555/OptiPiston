@@ -24,9 +24,15 @@
                 "batch": "replace whole push",
                 "block": "replace single block"
             },
+            "sand": {
+                "off": "off",
+                "predict": "predict",
+                "server": "server"
+            },
             "entity": {
                 "piston": "Smooth piston entity pushing: {}",
-                "speed": "World-speed entity sync: {}"
+                "speed": "World-speed entity sync: {}",
+                "sand": "Falling block sync: {}"
             },
             "speed": {
                 "set": "Requested world speed: {}x",
@@ -36,7 +42,7 @@
             },
             "status": {
                 "piston": "Piston animation {}, duration {}gt, redirect type {}, interrupt mode {}, moving block lighting {}, optimization range {}",
-                "entity": "Smooth piston entity pushing {}, world-speed entity sync {}",
+                "entity": "Smooth piston entity pushing {}, world-speed entity sync {}, falling block sync {}",
                 "world": "World speed requested {}x, applied {}x ({})",
                 "active": "active"
             }

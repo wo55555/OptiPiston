@@ -28,6 +28,8 @@ void refreshWorldSpeed();
 // Visual time (tick - 1 + partial) when the world visual clock is detached from client ticks.
 [[nodiscard]] std::optional<double> latestDetachedVisualTime();
 
+[[nodiscard]] bool isLocalServerTicking() noexcept;
+
 [[nodiscard]] bool                                  hookEntityMovement(bool enable);
 [[nodiscard]] std::optional<core::ClockSample>      pistonVisualClock();
 [[nodiscard]] std::optional<core::PistonMotionInfo> queryPistonMotion(core::BlockPos3i const& pistonPos);

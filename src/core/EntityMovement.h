@@ -115,4 +115,23 @@ private:
     std::unordered_map<int64_t, Entry> mActors;
 };
 
+// Tracks recent piston-pushed players so small position corrections from the server
+// do not rubber-band smooth client piston pushing.
+class PistonCorrectionWindow {
+public:
+    void               recordPlayerPush(int64_t playerId, int64_t serverTick);
+    [[nodiscard]] bool shouldSuppressCorrection(
+        int64_t      playerId,
+        int64_t      serverTick,
+        Vec3f const& serverPos,
+        Vec3f const& clientPos
+    ) const;
+    void               prune(int64_t serverTick);
+    void               clear();
+    [[nodiscard]] bool empty() const noexcept;
+
+private:
+    std::unordered_map<int64_t, int64_t> mLastPushTick;
+};
+
 } // namespace optipiston::core

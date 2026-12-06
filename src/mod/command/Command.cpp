@@ -102,6 +102,14 @@ void setPistonRange(CommandOutput& output, int blocks) {
     output.success("optipiston.command.piston.range"_tr(rangeText(blocks)));
 }
 
+void setEntityPistonPush(CommandOutput& output, bool enabled) {
+    OptiPiston::getInstance().updateConfig([enabled](auto& config) {
+        if (!config.entity) config.entity.emplace();
+        config.entity->pistonPush = enabled;
+    });
+    output.success("optipiston.command.entity.piston"_tr(onOff(enabled)));
+}
+
 } // namespace
 
 void registerCommands(std::string const& name) {
@@ -178,6 +186,13 @@ void registerCommands(std::string const& name) {
         }
     );
 
+    command.overload().text("entity").text("piston").text("on").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setEntityPistonPush(output, true); }
+    );
+    command.overload().text("entity").text("piston").text("off").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setEntityPistonPush(output, false); }
+    );
+
     command.overload<SpeedParams>().text("speed").required("value").execute(
         [](CommandOrigin const&, CommandOutput& output, SpeedParams const& params) {
             if (params.value < core::MinWorldSpeed || params.value > core::MaxWorldSpeed) {
@@ -212,6 +227,7 @@ void registerCommands(std::string const& name) {
     command.overload().text("status").execute([](CommandOrigin const&, CommandOutput& output) {
         platform::refreshWorldSpeed();
         auto const& piston  = core::pistonSettings();
+        auto const& entity  = core::entitySettings();
         auto const& world   = core::worldSpeedSettings();
         auto const* blocker = platform::worldSpeedBlocker();
         output.success(
@@ -224,6 +240,7 @@ void registerCommands(std::string const& name) {
                 rangeText(piston.range.load())
             )
         );
+        output.success("optipiston.command.status.entity"_tr(onOff(entity.pistonPush.load())));
         output.success(
             "optipiston.command.status.world"_tr(
                 world.paused.load() ? 0.0f : world.requested.load(),

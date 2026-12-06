@@ -1,6 +1,9 @@
 #pragma once
 
 #include "core/Clock.h"
+#include "core/EntityMovement.h"
+
+#include <optional>
 
 class Level;
 
@@ -21,5 +24,9 @@ void refreshWorldSpeed();
 
 // Visual tick for the local world, independent of client movement detachment and world pause.
 [[nodiscard]] core::ClockSample worldVisualClock(::Level const& level);
+
+[[nodiscard]] bool                                  hookEntityMovement(bool enable);
+[[nodiscard]] std::optional<core::ClockSample>      pistonVisualClock();
+[[nodiscard]] std::optional<core::PistonMotionInfo> queryPistonMotion(core::BlockPos3i const& pistonPos);
 
 } // namespace optipiston::platform

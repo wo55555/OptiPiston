@@ -34,6 +34,12 @@ struct PistonSettings {
 
 [[nodiscard]] PistonSettings& pistonSettings() noexcept;
 
+struct EntitySettings {
+    std::atomic_bool pistonPush{true};
+};
+
+[[nodiscard]] EntitySettings& entitySettings() noexcept;
+
 // Requested singleplayer world speed; applied only while the world qualifies.
 struct WorldSpeedSettings {
     std::atomic<float> requested{1.0f};

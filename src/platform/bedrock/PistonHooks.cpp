@@ -8520,4 +8520,15 @@ bool hookPistonRender(bool enable) {
     return true;
 }
 
+std::optional<core::ClockSample> pistonVisualClock() { return visualClock(); }
+
+std::optional<core::PistonMotionInfo> queryPistonMotion(core::BlockPos3i const& pistonPos) {
+    if (!gStateWatch.load(std::memory_order_relaxed)) return std::nullopt;
+    ViewPin     pin;
+    auto const& pistons = pin.get().pistons;
+    auto const  it      = pistons.find(::BlockPos{pistonPos.x, pistonPos.y, pistonPos.z});
+    if (it == pistons.end() || it->second.vacated || it->second.action == 0) return std::nullopt;
+    return core::PistonMotionInfo{it->second.action, it->second.current, it->second.extending};
+}
+
 } // namespace optipiston::platform

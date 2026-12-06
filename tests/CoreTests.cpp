@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include "core/Clock.h"
+#include "core/EntityMovement.h"
 #include "core/Limits.h"
 #include "core/Segment.h"
 #include "core/Settings.h"
@@ -542,4 +543,232 @@ TEST_CASE("shouldInterruptPush respects 2gt window and visual completion") {
     // duration = 2.0 (oldStart = 100, oldEnd = 102.0)
     CHECK_FALSE(shouldInterruptPush(100, 102.0, 102, false));
     CHECK_FALSE(shouldInterruptPush(100, 102.0, 102, true));
+}
+
+TEST_CASE("EntityPushTracker smooths 4gt extending push across all ticks and expires") {
+    EntityPushTracker  tracker;
+    constexpr int64_t  actorId = 42;
+    constexpr int64_t  t0      = 100;
+    constexpr float    x0      = 10.0f;
+    BlockPos3i const   piston{1, 64, 2};
+    PistonMotionInfo   info{1, makeSegment(t0, 0.0f, 1.0f, 4.0f), true};
+    PistonMotionLookup lookup = [&](BlockPos3i const& pos) -> std::optional<PistonMotionInfo> {
+        return pos == piston ? std::optional<PistonMotionInfo>{info} : std::nullopt;
+    };
+
+    tracker.recordPush(actorId, piston, {0.5f, 0.0f, 0.0f}, true, t0, t0);
+    tracker.recordPush(actorId, piston, {0.5f, 0.0f, 0.0f}, false, t0 + 1, t0);
+
+    // Tick 1 (t0 + 0.5): native lerps 0.5 -> 1.0 at alpha 0.5 (= 0.75); u = 0.125
+    {
+        float const nativePos = x0 + 0.75f;
+        auto const  off       = tracker.visualOffset(actorId, t0 + 1, 0.5f, visualTime(t0 + 1, 0.5f), lookup);
+        CHECK(nativePos + off.x == doctest::Approx(x0 + 0.125f));
+        CHECK(off.y == doctest::Approx(0.0f));
+        CHECK(off.z == doctest::Approx(0.0f));
+    }
+    // Ticks 2..4 (t0 + 1.5, t0 + 2.5, t0 + 3.5): native is already at x0 + 1.0
+    for (int step = 2; step <= 4; ++step) {
+        int64_t const tick      = t0 + step;
+        double const  visTime   = visualTime(tick, 0.5f);
+        float const   u         = static_cast<float>(visTime - static_cast<double>(t0)) / 4.0f;
+        float const   nativePos = x0 + 1.0f;
+        auto const    off       = tracker.visualOffset(actorId, tick, 0.5f, visTime, lookup);
+        CHECK(nativePos + off.x == doctest::Approx(x0 + u));
+    }
+    // End of stroke at t0 + 4.0 (nativeTick > lastPushNativeTick): returns 0 and expires.
+    auto const endOff = tracker.visualOffset(actorId, t0 + 5, 0.0f, static_cast<double>(t0) + 4.0, lookup);
+    CHECK(endOff.x == doctest::Approx(0.0f));
+    CHECK(endOff.y == doctest::Approx(0.0f));
+    CHECK(endOff.z == doctest::Approx(0.0f));
+    CHECK(tracker.empty());
+}
+
+TEST_CASE("EntityPushTracker smooths retracting sticky piston push") {
+    EntityPushTracker  tracker;
+    constexpr int64_t  actorId = 7;
+    constexpr int64_t  t0      = 200;
+    constexpr float    x0      = 20.0f;
+    BlockPos3i const   piston{5, 64, -3};
+    PistonMotionInfo   info{2, makeSegment(t0, 1.0f, 0.0f, 4.0f), false};
+    PistonMotionLookup lookup = [&](BlockPos3i const& pos) -> std::optional<PistonMotionInfo> {
+        return pos == piston ? std::optional<PistonMotionInfo>{info} : std::nullopt;
+    };
+
+    tracker.recordPush(actorId, piston, {-0.5f, 0.0f, 0.0f}, true, t0, t0);
+    tracker.recordPush(actorId, piston, {-0.5f, 0.0f, 0.0f}, false, t0 + 1, t0);
+
+    {
+        float const nativePos = x0 - 0.75f;
+        auto const  off       = tracker.visualOffset(actorId, t0 + 1, 0.5f, visualTime(t0 + 1, 0.5f), lookup);
+        CHECK(nativePos + off.x == doctest::Approx(x0 - 0.125f));
+    }
+    for (int step = 2; step <= 4; ++step) {
+        int64_t const tick      = t0 + step;
+        double const  visTime   = visualTime(tick, 0.5f);
+        float const   u         = static_cast<float>(visTime - static_cast<double>(t0)) / 4.0f;
+        float const   nativePos = x0 - 1.0f;
+        auto const    off       = tracker.visualOffset(actorId, tick, 0.5f, visTime, lookup);
+        CHECK(nativePos + off.x == doctest::Approx(x0 - u));
+    }
+    auto const endOff = tracker.visualOffset(actorId, t0 + 5, 0.0f, static_cast<double>(t0) + 4.0, lookup);
+    CHECK(endOff.x == doctest::Approx(0.0f));
+    CHECK(tracker.empty());
+}
+
+TEST_CASE("EntityPushTracker handles second-half-only overlap") {
+    EntityPushTracker  tracker;
+    constexpr int64_t  actorId = 11;
+    constexpr int64_t  t0      = 50;
+    constexpr float    x0      = 4.0f;
+    BlockPos3i const   piston{0, 64, 0};
+    PistonMotionInfo   info{3, makeSegment(t0, 0.0f, 1.0f, 4.0f), true};
+    PistonMotionLookup lookup = [&](BlockPos3i const&) { return std::optional<PistonMotionInfo>{info}; };
+
+    tracker.recordPush(actorId, piston, {0.5f, 0.0f, 0.0f}, false, t0 + 1, t0);
+
+    // u <= 0.5: entity has not been touched yet, so visual position stays at x0.
+    for (double vis : {50.5, 51.0, 51.5, 52.0}) {
+        float const nativePos = (vis < 51.0) ? (x0 + 0.25f) : (x0 + 0.5f);
+        int64_t     tick      = (vis < 51.0) ? (t0 + 1) : (t0 + 2);
+        float       alpha     = (vis < 51.0) ? 0.5f : 0.0f;
+        auto const  off       = tracker.visualOffset(actorId, tick, alpha, vis, lookup);
+        CHECK(nativePos + off.x == doctest::Approx(x0));
+    }
+    // u in (0.5, 1.0]: smooth ramp from 0 to 0.5.
+    auto const midOff = tracker.visualOffset(actorId, t0 + 3, 0.5f, 52.5, lookup);
+    CHECK((x0 + 0.5f) + midOff.x == doctest::Approx(x0 + 0.125f));
+    auto const lateOff = tracker.visualOffset(actorId, t0 + 4, 0.5f, 53.5, lookup);
+    CHECK((x0 + 0.5f) + lateOff.x == doctest::Approx(x0 + 0.375f));
+    auto const endOff = tracker.visualOffset(actorId, t0 + 5, 0.0f, 54.0, lookup);
+    CHECK(endOff.x == doctest::Approx(0.0f));
+    CHECK(tracker.empty());
+}
+
+TEST_CASE("EntityPushTracker handles slime bounce or blocked second half without snap") {
+    EntityPushTracker  tracker;
+    constexpr int64_t  actorId = 15;
+    constexpr int64_t  t0      = 80;
+    constexpr float    y0      = 64.0f;
+    BlockPos3i const   piston{2, 63, 2};
+    PistonMotionInfo   info{4, makeSegment(t0, 0.0f, 1.0f, 4.0f), true};
+    PistonMotionLookup lookup = [&](BlockPos3i const&) { return std::optional<PistonMotionInfo>{info}; };
+
+    tracker.recordPush(actorId, piston, {0.0f, 0.5f, 0.0f}, true, t0, t0);
+
+    // u = 0.125 (vis = t0 + 0.5) at nativeTick = t0, alpha = 0.0 -> native = 0.0, smooth = 0.125
+    auto const earlyOff = tracker.visualOffset(actorId, t0, 0.0f, 80.5, lookup);
+    CHECK(y0 + earlyOff.y == doctest::Approx(y0 + 0.125f));
+
+    // u = 0.25 (vis = t0 + 1.0) at nativeTick = t0, alpha = 0.5 -> native = 0.25, smooth = 0.25
+    auto const qOff = tracker.visualOffset(actorId, t0, 0.5f, 81.0, lookup);
+    CHECK((y0 + 0.25f) + qOff.y == doctest::Approx(y0 + 0.25f));
+
+    // u = 0.5 (vis = t0 + 2.0) -> ramps to 0.5
+    auto const hOff = tracker.visualOffset(actorId, t0 + 1, 0.0f, 82.0, lookup);
+    CHECK((y0 + 0.5f) + hOff.y == doctest::Approx(y0 + 0.5f));
+
+    // u > 0.5 -> holds 0.5 cleanly, zero residual & zero snap
+    auto const holdOff = tracker.visualOffset(actorId, t0 + 2, 0.5f, 83.0, lookup);
+    CHECK((y0 + 0.5f) + holdOff.y == doctest::Approx(y0 + 0.5f));
+    CHECK(holdOff.y == doctest::Approx(0.0f));
+
+    auto const endOff = tracker.visualOffset(actorId, t0 + 3, 0.0f, 84.0, lookup);
+    CHECK(endOff.y == doctest::Approx(0.0f));
+    CHECK(tracker.empty());
+}
+
+TEST_CASE("EntityPushTracker sums chained two-piston pushes and expires each independently") {
+    EntityPushTracker tracker;
+    constexpr int64_t actorId = 23;
+    constexpr int64_t t0      = 300;
+    BlockPos3i const  pistonA{0, 64, 0};
+    BlockPos3i const  pistonB{1, 64, 0};
+    PistonMotionInfo  infoA{10, makeSegment(t0, 0.0f, 1.0f, 4.0f), true};
+    PistonMotionInfo  infoB{11, makeSegment(t0 + 2, 0.0f, 1.0f, 4.0f), true};
+
+    PistonMotionLookup lookup = [&](BlockPos3i const& pos) -> std::optional<PistonMotionInfo> {
+        if (pos == pistonA) return infoA;
+        if (pos == pistonB) return infoB;
+        return std::nullopt;
+    };
+
+    tracker.recordPush(actorId, pistonA, {0.5f, 0.0f, 0.0f}, true, t0, t0);
+    tracker.recordPush(actorId, pistonA, {0.5f, 0.0f, 0.0f}, false, t0 + 1, t0);
+    tracker.recordPush(actorId, pistonB, {0.0f, 0.5f, 0.0f}, true, t0 + 2, t0 + 2);
+    tracker.recordPush(actorId, pistonB, {0.0f, 0.5f, 0.0f}, false, t0 + 3, t0 + 2);
+
+    // At vis = t0 + 3.0 (nativeTick = t0 + 3, alpha = 0.5):
+    // Piston A: uA = 0.75 -> smoothX = 0.75, nativeX = 1.0 -> offX = -0.25
+    // Piston B: uB = 0.25 -> smoothY = 0.25, nativeY = lerp(0.5, 1.0, 0.5) = 0.75 -> offY = -0.5
+    auto const bothOff = tracker.visualOffset(actorId, t0 + 3, 0.5f, static_cast<double>(t0) + 3.0, lookup);
+    CHECK(bothOff.x == doctest::Approx(-0.25f));
+    CHECK(bothOff.y == doctest::Approx(-0.5f));
+
+    // At vis = t0 + 4.0 (nativeTick = t0 + 4, alpha = 0):
+    // Piston A expires (uA = 1.0, nativeTick > t0 + 1), Piston B still active (uB = 0.5, offY = 0.5 - 1.0 = -0.5)
+    auto const midOff = tracker.visualOffset(actorId, t0 + 4, 0.0f, static_cast<double>(t0) + 4.0, lookup);
+    CHECK(midOff.x == doctest::Approx(0.0f));
+    CHECK(midOff.y == doctest::Approx(-0.5f));
+    CHECK_FALSE(tracker.empty());
+
+    // At vis = t0 + 6.0 (nativeTick = t0 + 6, alpha = 0): Piston B expires too.
+    auto const doneOff = tracker.visualOffset(actorId, t0 + 6, 0.0f, static_cast<double>(t0) + 6.0, lookup);
+    CHECK(doneOff.x == doctest::Approx(0.0f));
+    CHECK(doneOff.y == doctest::Approx(0.0f));
+    CHECK(tracker.empty());
+}
+
+TEST_CASE("EntityPushTracker supports lazy binding and expires unbound legs") {
+    EntityPushTracker tracker;
+    constexpr int64_t actorId = 31;
+    constexpr int64_t t0      = 400;
+    BlockPos3i const  piston{3, 64, 3};
+
+    // Recorded before lookup publishes the piston segment.
+    tracker.recordPush(actorId, piston, {0.5f, 0.0f, 0.0f}, true, t0, t0);
+    PistonMotionLookup emptyLookup = [](BlockPos3i const&) -> std::optional<PistonMotionInfo> { return std::nullopt; };
+
+    auto const waitingOff = tracker.visualOffset(actorId, t0, 0.5f, static_cast<double>(t0) + 0.5, emptyLookup);
+    CHECK(waitingOff.x == doctest::Approx(0.0f));
+    CHECK_FALSE(tracker.empty());
+
+    // Lookup publishes segment on render: binds lazily and computes offset (u = 0.25 -> smooth = 0.25, native = 0.5).
+    PistonMotionInfo   info{99, makeSegment(t0, 0.0f, 1.0f, 4.0f), true};
+    PistonMotionLookup readyLookup = [&](BlockPos3i const&) { return std::optional<PistonMotionInfo>{info}; };
+    auto const boundOff = tracker.visualOffset(actorId, t0 + 1, 0.0f, static_cast<double>(t0) + 1.0, readyLookup);
+    CHECK(boundOff.x == doctest::Approx(-0.25f));
+
+    // Unbound leg expires if lookup never publishes within wait window.
+    EntityPushTracker unboundTracker;
+    unboundTracker.recordPush(actorId, piston, {0.5f, 0.0f, 0.0f}, true, t0, t0);
+    auto const expiredOff =
+        unboundTracker.visualOffset(actorId, t0 + 4, 0.0f, static_cast<double>(t0) + 3.0, emptyLookup);
+    CHECK(expiredOff.x == doctest::Approx(0.0f));
+    CHECK(unboundTracker.empty());
+}
+
+TEST_CASE("EntityPushTracker prune, clear, and input filtering work as specified") {
+    EntityPushTracker tracker;
+    BlockPos3i const  piston{0, 64, 0};
+
+    // Tiny and huge deltas are ignored.
+    tracker.recordPush(1, piston, {1e-5f, 0.0f, 0.0f}, true, 10, 10);
+    tracker.recordPush(1, piston, {4.5f, 0.0f, 0.0f}, true, 10, 10);
+    CHECK(tracker.empty());
+
+    // Prune removes legs older than 60 ticks and handles clock rewind > 60 ticks.
+    tracker.recordPush(1, piston, {0.5f, 0.0f, 0.0f}, true, 100, 100);
+    tracker.recordPush(2, piston, {0.5f, 0.0f, 0.0f}, true, 150, 150);
+    tracker.prune(161);
+    CHECK_FALSE(tracker.empty());
+    // Actor 1 (161 - 100 == 61 > 60) was pruned; actor 2 remains until clock reset.
+    tracker.prune(50); // 150 - 50 == 100 > 60 (clock reset)
+    CHECK(tracker.empty());
+
+    // Clear removes all entries immediately.
+    tracker.recordPush(3, piston, {0.5f, 0.0f, 0.0f}, true, 200, 200);
+    CHECK_FALSE(tracker.empty());
+    tracker.clear();
+    CHECK(tracker.empty());
 }

@@ -24,6 +24,9 @@
                 "batch": "replace whole push",
                 "block": "replace single block"
             },
+            "entity": {
+                "piston": "Smooth piston entity pushing: {}"
+            },
             "speed": {
                 "set": "Requested world speed: {}x",
                 "pause": "Requested world pause",
@@ -32,6 +35,7 @@
             },
             "status": {
                 "piston": "Piston animation {}, duration {}gt, redirect type {}, interrupt mode {}, moving block lighting {}, optimization range {}",
+                "entity": "Smooth piston entity pushing: {}",
                 "world": "World speed requested {}x, applied {}x ({})",
                 "active": "active"
             }

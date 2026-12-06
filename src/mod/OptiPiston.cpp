@@ -30,6 +30,7 @@ struct OptiPiston::Impl {
     std::set<ll::event::ListenerPtr> mListeners;
     bool                             mPistonInstalled{};
     bool                             mWorldSpeedInstalled{};
+    bool                             mEntityMovementInstalled{};
 };
 
 OptiPiston::OptiPiston() : impl(std::make_unique<Impl>()), mSelf(*ll::mod::NativeMod::current()) {}
@@ -50,7 +51,8 @@ namespace {
 void sanitize(configuration::Config& config) {
     config.piston.durationTicks = core::clampDuration(config.piston.durationTicks);
     if (config.piston.range) config.piston.range = core::clampPistonRange(*config.piston.range);
-    auto& presets               = config.worldSpeed.presets;
+    if (!config.entity) config.entity.emplace();
+    auto& presets = config.worldSpeed.presets;
     for (auto& value : presets) value = core::clampWorldSpeed(value);
     std::sort(presets.begin(), presets.end());
     presets.erase(std::unique(presets.begin(), presets.end()), presets.end());
@@ -74,6 +76,7 @@ void OptiPiston::applyConfig() {
     world.audio.store(config.worldSpeed.audio);
     world.particles.store(config.worldSpeed.particles);
     world.normalMovement.store(config.worldSpeed.normalMovement.value_or(true));
+    core::entitySettings().pistonPush.store(config.entity ? config.entity->pistonPush.value_or(true) : true);
 }
 
 void OptiPiston::updateConfig(std::function<void(configuration::Config&)> const& edit) {
@@ -121,6 +124,9 @@ bool OptiPiston::enable() {
     if (!impl->mPistonInstalled) logger.warn("Unable to install piston render hooks; piston animations stay native");
     impl->mWorldSpeedInstalled = platform::hookWorldSpeed(true);
     if (!impl->mWorldSpeedInstalled) logger.warn("Unable to install world speed hooks; world speed is unavailable");
+    impl->mEntityMovementInstalled = platform::hookEntityMovement(true);
+    if (!impl->mEntityMovementInstalled)
+        logger.warn("Unable to install entity movement hooks; piston entity pushing stays native");
 
     auto& bus = ll::event::EventBus::getInstance();
     impl->mListeners.emplace(bus.emplaceListener<ll::event::ClientCommandRegisterEvent>([this](auto&&) {
@@ -151,6 +157,11 @@ bool OptiPiston::disable() {
     core::worldSpeedSettings().requested.store(1.0f);
     core::worldSpeedSettings().paused.store(false);
     platform::refreshWorldSpeed();
+    if (impl->mEntityMovementInstalled && !platform::hookEntityMovement(false)) {
+        logger.error("Unable to remove entity movement hooks");
+        return false;
+    }
+    impl->mEntityMovementInstalled = false;
     if (impl->mWorldSpeedInstalled && !platform::hookWorldSpeed(false)) {
         logger.error("Unable to remove world speed hooks");
         return false;

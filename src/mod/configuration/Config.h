@@ -17,6 +17,10 @@ struct PistonConfig {
     std::optional<int>                 range               = core::DefaultPistonRange;
 };
 
+struct EntityConfig {
+    std::optional<bool> pistonPush = true;
+};
+
 struct WorldSpeedConfig {
     std::vector<float>  presets   = {0.01f, 0.05f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 10.0f, 20.0f, 50.0f, 100.0f};
     bool                audio     = true;
@@ -30,11 +34,12 @@ struct CommandConfig {
 };
 
 struct Config {
-    int              version    = 1;
-    std::string      locateName = "zh_CN";
-    PistonConfig     piston;
-    WorldSpeedConfig worldSpeed;
-    CommandConfig    command;
+    int                         version    = 1;
+    std::string                 locateName = "zh_CN";
+    PistonConfig                piston;
+    std::optional<EntityConfig> entity = EntityConfig{};
+    WorldSpeedConfig            worldSpeed;
+    CommandConfig               command;
 };
 
 } // namespace optipiston::configuration

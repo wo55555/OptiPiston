@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
+> Prerelease for every Minecraft line (26.10, 26.20, 26.30, 26.40, 26.50, 26.60). Install the variant for your line, for example `lip install github.com/wo55555/OptiPiston#client_mc26_60@0.5.0`. This release includes a breaking configuration and command update (incompatible pre-0.5.0 `config.json` files are automatically reset to defaults on load) and migrates from the removed C API v1 to built-in `playback-sdk` integration. All six lines have been built, passed unit tests, and been verified in game, including Playback recording and export.
+
+### Added
+
+- Smooth piston entity pushing (`piston.pushEntities`, enabled by default) for non-player entities and local players, supporting chained pushes, single-tick full-block, graze, and bounce push curves, and server anti-rubber-band correction tolerance.
+- Singleplayer non-player entity visual-clock synchronization (`worldSpeed.syncEntities`, enabled by default) when `worldSpeed.keepPlayerSpeed` is enabled and world speed is not `1x`.
+- Configurable falling block synchronization modes (`worldSpeed.fallingBlocks`: `Auto`, `Server`, or `Off`) and `/optipiston speed sand auto|server|off`.
+- Built-in `playback-sdk` integration (`optipiston:entity_push` channel, synchronized replay/export clocks, and legacy replay fallback).
+- Persisted `/optipiston piston entities on|off` and `/optipiston speed player|entities|sand|audio|particles` commands.
+
+### Changed
+
+- Breaking `config.json` streamlining: removed `locateName`, merged `redirectType` and `interruptMode` into `piston.repush` (`InterruptBatch` / `InterruptBlock` / `Diagonal`), renamed `durationTicks` to `duration`, `movingBlockLighting` to `lighting`, `normalMovement` to `keepPlayerSpeed`, and `command.command` to `command.name`, and consolidated entity and falling-block options under `piston` and `worldSpeed`.
+- Breaking command tree update: `/optipiston piston repush batch|block|diagonal`, `/optipiston piston duration|lighting|entities`, and `/optipiston speed player|entities|sand|audio|particles`.
+- Replaced the OptiPiston C external API with built-in `playback-sdk` integration.
+- Upgraded `/optipiston status` to show the paused resume target, inactive piston marker, and world-speed options line.
+
+### Fixed
+
+- Fixed `FallingBlockMode::Off` not fully bypassing falling-block handling under detached world speed.
+- Fixed falling-block alpha latching and shared visual alpha behavior during `> 8x` fast-forward.
+- Fixed `Server` falling-block mode `1x` visual-clock jitter, detached-exit tracker cleanup, and server push visual-tick alignment.
+- Fixed premature push expiry during extreme slow-motion (`< 0.07x`), added an opposite-stroke merge guard, and added NaN validation on `/optipiston speed <value>`.
+
 ## [0.4.1] - 2026-12-03
 
 > Prerelease for every Minecraft line (26.10, 26.20, 26.30, 26.40, 26.50, 26.60). Install the variant for your line, for example `lip install github.com/wo55555/OptiPiston#client_mc26_60@0.4.1`. The configuration gains `piston.interruptMode`; existing files keep working and default to `Batch`. The C API v1 is unchanged. All six lines have been built, passed unit tests, and been tested in game on 0.4.1.
@@ -174,7 +200,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Singleplayer world speed with optional audio and particle scaling.
 - `/optipiston` client command and a C API for Playback's replay clock.
 
-[Unreleased]: https://github.com/wo55555/OptiPiston/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/wo55555/OptiPiston/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/wo55555/OptiPiston/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/wo55555/OptiPiston/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/wo55555/OptiPiston/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/wo55555/OptiPiston/compare/v0.3.1...v0.3.2

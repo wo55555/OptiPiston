@@ -5,7 +5,7 @@
   <p>面向 Windows LeviLamina 的 Minecraft 基岩版纯客户端模组，提供平滑活塞动画和单人世界变速。</p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v0.4.1-4c8bf5?style=flat-square" alt="OptiPiston v0.4.1">
+    <img src="https://img.shields.io/badge/version-v0.5.0-4c8bf5?style=flat-square" alt="OptiPiston v0.5.0">
     <img src="https://img.shields.io/badge/Minecraft%20Bedrock-Windows%20x64-62b47a?style=flat-square" alt="Windows x64 Minecraft 基岩版">
     <img src="https://img.shields.io/badge/LeviLamina-26.10%E2%80%9326.60-7b68ee?style=flat-square" alt="LeviLamina 26.10 至 26.60">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square" alt="AGPL-3.0 许可证"></a>
@@ -62,10 +62,12 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 ## 功能
 
 - **平滑活塞动画**：活塞臂和被推方块在 2–4 游戏刻内完成移动，支持小数。仅影响渲染，游戏逻辑保持原生时序。
+- **平滑活塞推实体**（`piston.pushEntities`）：使非玩家实体与本地玩家随平滑活塞动画一起同步移动，支持连锁推动。
 - **平滑衔接**：被推方块在真实方块完成重新建网格前持续绘制，避免落位时出现空洞、重影或重叠。
 - **稳定的活塞头**：每格只绘制一个活塞头；被推动的活塞会随其移动中的机身一起绘制。
 - **世界变速**：可暂停单人世界，或以 0.01x–100x 运行。可选保持玩家移动速度不变，以及同步缩放声音音调和粒子。
-- **Playback 联动**：通过 [playback-sdk](https://github.com/wo55555/playback-sdk) 自动同步 [Playback](https://github.com/wo55555/Playback) 的回放时钟，使暂停、跳转、倍速与导出保持同步。
+- **世界变速实体与下落方块同步**（`worldSpeed.syncEntities`、`worldSpeed.fallingBlocks`）：在单人世界变速下将非玩家实体插值和下落方块（`Auto`、`Server` 或 `Off` 模式）同步到视觉时钟。
+- **Playback 联动**：通过 [playback-sdk](https://github.com/wo55555/playback-sdk) 自动同步 [Playback](https://github.com/wo55555/Playback) 的回放时钟，使活塞动画、实体推动以及暂停、跳转、倍速与导出保持同步。
 - **双语**：命令输出提供英文和简体中文。
 
 ## 命令
@@ -158,16 +160,16 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 
 | Minecraft 版本线 | LeviLamina | Lip 变体         | 状态                                      |
 | ---------------- | ---------- | ---------------- | ----------------------------------------- |
-| 26.10            | `26.10.*`  | `client_mc26_10` | 预发布，已在 `0.4.1` 上实机测试           |
-| 26.20            | `26.20.*`  | `client_mc26_20` | 预发布，已在 `0.4.1` 上实机测试           |
-| 26.30            | `26.32.*`  | `client_mc26_30` | 预发布，已在 `0.4.1` 上实机测试           |
-| 26.40            | `26.40.*`  | `client_mc26_40` | 预发布，已在 `0.4.1` 上实机测试           |
-| 26.50            | `26.51.*`  | `client_mc26_50` | 预发布，已在 `0.4.1` 上实机测试           |
-| 26.60            | `26.60.*`  | `client_mc26_60` | 预发布，已在 `0.4.1` 上实机测试           |
+| 26.10            | `26.10.*`  | `client_mc26_10` | 预发布，已在 `0.5.0` 上实机测试           |
+| 26.20            | `26.20.*`  | `client_mc26_20` | 预发布，已在 `0.5.0` 上实机测试           |
+| 26.30            | `26.32.*`  | `client_mc26_30` | 预发布，已在 `0.5.0` 上实机测试           |
+| 26.40            | `26.40.*`  | `client_mc26_40` | 预发布，已在 `0.5.0` 上实机测试           |
+| 26.50            | `26.51.*`  | `client_mc26_50` | 预发布，已在 `0.5.0` 上实机测试           |
+| 26.60            | `26.60.*`  | `client_mc26_60` | 预发布，已在 `0.5.0` 上实机测试           |
 
-`0.4.1` 在所有版本线上功能一致，包括回缩带方块后活塞臂和活塞头发黑的光照修复；在 `0.3.0` 中该修复只在 26.50 上启用。只有一步是 26.50 和 26.60 特有的：这两个版本的游戏会在区块重建完成几帧之后才显示它，动画会等到这次交接完成。更早的版本线在测试中没有出现这种间隔。
+`0.5.0` 在所有版本线上功能一致，包括回缩带方块后活塞臂和活塞头发黑的光照修复；在 `0.3.0` 中该修复只在 26.50 上启用。只有一步是 26.50 和 26.60 特有的：这两个版本的游戏会在区块重建完成几帧之后才显示它，动画会等到这次交接完成。更早的版本线在测试中没有出现这种间隔。
 
-OptiPiston 面向 Windows x64 平台的 Minecraft 基岩版，以纯客户端模组形式发布。所有版本线都在同一个发行版 [`v0.4.1`](https://github.com/wo55555/OptiPiston/releases/tag/v0.4.1) 中发布，每条版本线一个资产 `OptiPiston-mc<版本线>-windows-x64.zip`，各自只能在所列 LeviLamina 版本上加载。目前已发布的都是预发布版本。
+OptiPiston 面向 Windows x64 平台的 Minecraft 基岩版，以纯客户端模组形式发布。所有版本线都在同一个发行版 [`v0.5.0`](https://github.com/wo55555/OptiPiston/releases/tag/v0.5.0) 中发布，每条版本线一个资产 `OptiPiston-mc<版本线>-windows-x64.zip`，各自只能在所列 LeviLamina 版本上加载。目前已发布的都是预发布版本。
 
 ## 从源码构建
 
@@ -184,7 +186,7 @@ xmake run optipiston-tests
 
 ### 打包发布
 
-包版本是 `xmake.lua` 中的 `optipiston_version`；模组清单中的版本会再加上版本线，例如 `0.4.1-mc26.20`。`tooth.json` 为每条版本线提供一个变体。配置时会同步其中的版本号，并在任一变体的 LeviLamina 版本范围或资产名与 `xmake.lua` 不一致时报错。Lip 按发布标签处的 `tooth.json` 安装，因此发布前要先提交它。**Publish** 工作流用同一个标签发布所有版本线：
+包版本是 `xmake.lua` 中的 `optipiston_version`；模组清单中的版本会再加上版本线，例如 `0.5.0-mc26.20`。`tooth.json` 为每条版本线提供一个变体。配置时会同步其中的版本号，并在任一变体的 LeviLamina 版本范围或资产名与 `xmake.lua` 不一致时报错。Lip 按发布标签处的 `tooth.json` 安装，因此发布前要先提交它。**Publish** 工作流用同一个标签发布所有版本线：
 
 1. 修改 `xmake.lua` 中的 `optipiston_version`，运行 `xmake f` 同步 `tooth.json`，在 `CHANGELOG.md` 中添加 `## [<版本>]` 章节，并推送到 `main`。
 2. 运行工作流：
@@ -193,7 +195,7 @@ xmake run optipiston-tests
    gh workflow run publish.yml
    ```
 
-3. 工作流为 `main` 打 `v<版本>` 标签（例如 `v0.4.1`），构建并测试 `tooth.json` 中的每条版本线，然后发布一个预发布版本，附带 `CHANGELOG.md` 中的说明和每条版本线各自的 `OptiPiston-mc<版本线>-windows-x64.zip`。任一版本线构建失败都不会发布。
+3. 工作流为 `main` 打 `v<版本>` 标签（例如 `v0.5.0`），构建并测试 `tooth.json` 中的每条版本线，然后发布一个预发布版本，附带 `CHANGELOG.md` 中的说明和每条版本线各自的 `OptiPiston-mc<版本线>-windows-x64.zip`。任一版本线构建失败都不会发布。
 
 ## 已知限制
 

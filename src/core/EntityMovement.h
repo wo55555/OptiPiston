@@ -52,7 +52,7 @@ public:
         PistonMotionLookup const& lookup
     );
 
-    void               prune(int64_t nativeTick);
+    void               prune(int64_t currentVisualTick);
     void               clear();
     [[nodiscard]] bool empty() const noexcept;
 
@@ -85,8 +85,8 @@ struct EntitySpeedResult {
 // detaches visual time from client ticks.
 class EntitySpeedTracker {
 public:
-    void                               observeClient(int64_t actorId, Vec3f const& fallbackPos, int64_t clientTick);
-    [[nodiscard]] std::vector<int64_t> activeObservedIds(int64_t latestClientTick);
+    void observeClient(int64_t actorId, Vec3f const& fallbackPos, int64_t clientTick, bool fallingBlock = false);
+    [[nodiscard]] std::vector<int64_t> activeObservedIds(int64_t latestClientTick, bool fallingOnly = false);
     void                               recordServerSample(
                                       int64_t      actorId,
                                       Vec3f const& serverPos,
@@ -97,6 +97,7 @@ public:
     void removeActor(int64_t actorId);
     [[nodiscard]] std::optional<EntitySpeedResult>
                        samplePosition(int64_t actorId, double visualTime, bool paused) const;
+    void               clearNonFalling();
     void               clear();
     [[nodiscard]] bool empty() const noexcept;
 
@@ -110,6 +111,7 @@ private:
         double  tickStartVisualTime{0.0};
         double  tickDurationVisual{1.0};
         bool    hasServerSample{false};
+        bool    fallingBlock{false};
     };
 
     std::unordered_map<int64_t, Entry> mActors;

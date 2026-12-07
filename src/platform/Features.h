@@ -31,7 +31,11 @@ void refreshWorldSpeed();
 [[nodiscard]] bool isLocalServerTicking() noexcept;
 
 [[nodiscard]] bool                                  hookEntityMovement(bool enable);
+[[nodiscard]] bool                                  isEntityMovementHooked() noexcept;
+void                                                onEntityMovementConfigChanged();
+void                                                onWorldSpeedConfigChanged();
 [[nodiscard]] std::optional<core::ClockSample>      pistonVisualClock();
+[[nodiscard]] std::optional<float>                  fallingBlockVisualAlpha(::Level const& level, float nativeAlpha);
 [[nodiscard]] std::optional<core::PistonMotionInfo> queryPistonMotion(core::BlockPos3i const& pistonPos);
 
 } // namespace optipiston::platform

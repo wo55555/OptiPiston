@@ -7,43 +7,42 @@
             "piston": {
                 "enabled": "Piston animation: {}",
                 "duration": "Piston animation duration: {}gt",
-                "durationRange": "Duration must be between {} and {} ticks",
-                "redirect": "Redirect type: {}",
-                "interrupt": "Interrupt mode: {}",
+                "durationRange": "Duration must be between {} and {} gt",
+                "repush": "Piston repush mode: {}",
                 "lighting": "Moving block lighting: {}",
                 "range": "Piston optimization range: {}",
                 "rangeBlocks": "{} blocks",
                 "rangeUnlimited": "unlimited",
-                "rangeLimit": "Optimization range must be between {} and {} blocks (0 for unlimited)"
+                "rangeLimit": "Optimization range must be between {} and {} blocks (0 for unlimited)",
+                "entities": "Smooth piston entity pushing: {}"
             },
-            "redirect": {
-                "diagonal": "move diagonally",
-                "corner": "interrupt earlier push"
-            },
-            "interrupt": {
-                "batch": "replace whole push",
-                "block": "replace single block"
-            },
-            "sand": {
-                "off": "off",
-                "predict": "predict",
-                "server": "server"
-            },
-            "entity": {
-                "piston": "Smooth piston entity pushing: {}",
-                "speed": "World-speed entity sync: {}",
-                "sand": "Falling block sync: {}"
+            "repush": {
+                "interruptBatch": "interrupt batch",
+                "interruptBlock": "interrupt block",
+                "diagonal": "diagonal"
             },
             "speed": {
                 "set": "Requested world speed: {}x",
-                "pause": "Requested world pause",
+                "pause": "Requested world pause (resume: {}x)",
                 "range": "World speed must be between {} and {}",
-                "blocked": "Not applied: {}"
+                "blocked": "Not applied: {}",
+                "player": "Player movement under world speed: {}",
+                "playerNormal": "normal",
+                "playerScaled": "scaled",
+                "entities": "World-speed entity sync: {}",
+                "sand": "Falling block sync: {}",
+                "sandAuto": "auto",
+                "sandServer": "server",
+                "sandOff": "off",
+                "audio": "World-speed audio scaling: {}",
+                "particles": "World-speed particle scaling: {}"
             },
             "status": {
-                "piston": "Piston animation {}, duration {}gt, redirect type {}, interrupt mode {}, moving block lighting {}, optimization range {}",
-                "entity": "Smooth piston entity pushing {}, world-speed entity sync {}, falling block sync {}",
-                "world": "World speed requested {}x, applied {}x ({})",
+                "piston": "Piston animation: on, duration {}gt, repush {}, lighting {}, range {}, push entities {}",
+                "pistonInactive": "Piston animation: off (inactive: duration {}gt, repush {}, lighting {}, range {}, push entities {})",
+                "world": "World speed: requested {}x, applied {}x ({})",
+                "worldPaused": "World speed: paused (resume: {}x), applied {}x ({})",
+                "worldOptions": "World options: player={}, entities={}, sand={}, audio={}, particles={}",
                 "active": "active"
             }
         },

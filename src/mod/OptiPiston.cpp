@@ -49,16 +49,16 @@ configuration::Config OptiPiston::getConfig() {
 namespace {
 
 void sanitize(configuration::Config& config) {
-    config.piston.durationTicks = core::clampDuration(config.piston.durationTicks);
-    if (config.piston.range) config.piston.range = core::clampPistonRange(*config.piston.range);
-    if (!config.entity) config.entity.emplace();
-    auto& presets = config.worldSpeed.presets;
+    config.piston.duration = core::clampDuration(config.piston.duration);
+    config.piston.range    = core::clampPistonRange(config.piston.range);
+    auto& presets          = config.worldSpeed.presets;
     for (auto& value : presets) value = core::clampWorldSpeed(value);
     std::sort(presets.begin(), presets.end());
     presets.erase(std::unique(presets.begin(), presets.end()), presets.end());
     // 1x must stay reachable through next/prev.
     if (!std::binary_search(presets.begin(), presets.end(), 1.0f))
         presets.insert(std::lower_bound(presets.begin(), presets.end(), 1.0f), 1.0f);
+    if (config.command.name.empty()) config.command.name = "optipiston";
 }
 
 } // namespace
@@ -67,21 +67,19 @@ void OptiPiston::applyConfig() {
     auto const& config = impl->mConfig;
     auto&       piston = core::pistonSettings();
     piston.enabled.store(config.piston.enabled);
-    piston.durationTicks.store(config.piston.durationTicks);
-    piston.redirectType.store(config.piston.redirectType);
-    piston.interruptMode.store(config.piston.interruptMode.value_or(core::InterruptMode::Batch));
-    piston.movingBlockLighting.store(config.piston.movingBlockLighting);
-    piston.range.store(core::clampPistonRange(config.piston.range.value_or(core::DefaultPistonRange)));
+    piston.duration.store(config.piston.duration);
+    piston.repush.store(config.piston.repush);
+    piston.lighting.store(config.piston.lighting);
+    piston.range.store(config.piston.range);
+    piston.pushEntities.store(config.piston.pushEntities);
     auto& world = core::worldSpeedSettings();
+    world.keepPlayerSpeed.store(config.worldSpeed.keepPlayerSpeed);
+    world.syncEntities.store(config.worldSpeed.syncEntities);
+    world.fallingBlocks.store(config.worldSpeed.fallingBlocks);
     world.audio.store(config.worldSpeed.audio);
     world.particles.store(config.worldSpeed.particles);
-    world.normalMovement.store(config.worldSpeed.normalMovement.value_or(true));
-    auto& entity = core::entitySettings();
-    entity.pistonPush.store(config.entity ? config.entity->pistonPush.value_or(true) : true);
-    entity.worldSpeedSync.store(config.entity ? config.entity->worldSpeedSync.value_or(true) : true);
-    entity.sandMode.store(
-        config.entity ? config.entity->sandMode.value_or(core::SandSyncMode::Predict) : core::SandSyncMode::Predict
-    );
+    platform::onEntityMovementConfigChanged();
+    platform::onWorldSpeedConfigChanged();
 }
 
 void OptiPiston::updateConfig(std::function<void(configuration::Config&)> const& edit) {
@@ -136,7 +134,7 @@ bool OptiPiston::enable() {
     auto& bus = ll::event::EventBus::getInstance();
     impl->mListeners.emplace(bus.emplaceListener<ll::event::ClientCommandRegisterEvent>([this](auto&&) {
         auto const config = getConfig();
-        if (config.command.enabled) command::registerCommands(config.command.command);
+        if (config.command.enabled) command::registerCommands(config.command.name);
     }));
     // World speed is per session: every world starts at 1x.
     impl->mListeners.emplace(bus.emplaceListener<ll::event::ClientJoinLevelEvent>([](auto&&) {
@@ -162,22 +160,32 @@ bool OptiPiston::disable() {
     core::worldSpeedSettings().requested.store(1.0f);
     core::worldSpeedSettings().paused.store(false);
     platform::refreshWorldSpeed();
-    if (impl->mEntityMovementInstalled && !platform::hookEntityMovement(false)) {
-        logger.error("Unable to remove entity movement hooks");
-        return false;
+    bool ok = true;
+    if (impl->mEntityMovementInstalled) {
+        if (!platform::hookEntityMovement(false)) {
+            logger.error("Unable to remove entity movement hooks");
+            ok = false;
+        } else {
+            impl->mEntityMovementInstalled = false;
+        }
     }
-    impl->mEntityMovementInstalled = false;
-    if (impl->mWorldSpeedInstalled && !platform::hookWorldSpeed(false)) {
-        logger.error("Unable to remove world speed hooks");
-        return false;
+    if (impl->mWorldSpeedInstalled) {
+        if (!platform::hookWorldSpeed(false)) {
+            logger.error("Unable to remove world speed hooks");
+            ok = false;
+        } else {
+            impl->mWorldSpeedInstalled = false;
+        }
     }
-    impl->mWorldSpeedInstalled = false;
-    if (impl->mPistonInstalled && !platform::hookPistonRender(false)) {
-        logger.error("Unable to remove piston render hooks");
-        return false;
+    if (impl->mPistonInstalled) {
+        if (!platform::hookPistonRender(false)) {
+            logger.error("Unable to remove piston render hooks");
+            ok = false;
+        } else {
+            impl->mPistonInstalled = false;
+        }
     }
-    impl->mPistonInstalled = false;
-    return true;
+    return ok;
 }
 
 } // namespace optipiston

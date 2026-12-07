@@ -9,11 +9,6 @@ PistonSettings& pistonSettings() noexcept {
     return settings;
 }
 
-EntitySettings& entitySettings() noexcept {
-    static EntitySettings settings;
-    return settings;
-}
-
 WorldSpeedSettings& worldSpeedSettings() noexcept {
     static WorldSpeedSettings settings;
     return settings;

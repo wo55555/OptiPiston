@@ -336,7 +336,7 @@ LL_TYPE_INSTANCE_HOOK(
     bool const  client = isSimTimer(this, true);
     if (client && world.paused.load(std::memory_order_relaxed)) refreshWorldSpeed();
     auto const  speed         = world.applied.load(std::memory_order_relaxed);
-    bool const  allowMovement = client && world.normalMovement.load(std::memory_order_relaxed);
+    bool const  allowMovement = client && world.keepPlayerSpeed.load(std::memory_order_relaxed);
     bool const  detached      = client && (speed == 0.0f || (speed != 1.0f && allowMovement));
     float const beforeAlpha   = mAlpha;
     if (client && !detached) {
@@ -368,7 +368,7 @@ LL_TYPE_INSTANCE_HOOK(
     }
     if (speed != 1.0f) logTimerOnce(this, scaled);
     origin(OPTIPISTON_TIMER_ARGS);
-    if (!client && world.normalMovement.load(std::memory_order_relaxed)
+    if (!client && world.keepPlayerSpeed.load(std::memory_order_relaxed)
         && gGuestPlayers.load(std::memory_order_relaxed) == 0)
         creditLocalMovement(this, speed);
     if (detached) {
@@ -485,12 +485,18 @@ FallingBlockSync     gFallingBlocks;
 PredictFallingSync   gPredictFalling;
 std::atomic_bool     gFallingSteppedValid{false};
 std::atomic<int64_t> gFallingSteppedVisualTick{0};
+std::atomic_bool     gClearFallingRequested{false};
 
 void resetFallingBlockSync() {
     std::lock_guard const guard(gFallingBlockMutex);
     gFallingBlocks.reset();
     gPredictFalling.reset();
-    gFallingSteppedValid.store(false, std::memory_order_relaxed);
+    gFallingSteppedValid.store(false, std::memory_order_release);
+}
+
+bool isServerFallingBlockSyncActive(core::FallingBlockMode mode) noexcept {
+    return mode == core::FallingBlockMode::Server && gLocalServerTicking.load(std::memory_order_acquire)
+        && !core::isPlaybackClockActive() && isEntityMovementHooked();
 }
 
 float distSquared(::Vec3 const& a, ::Vec3 const& b) noexcept {
@@ -500,7 +506,7 @@ float distSquared(::Vec3 const& a, ::Vec3 const& b) noexcept {
     return dx * dx + dy * dy + dz * dz;
 }
 
-#if OPTIPISTON_MC == 2660
+#if OPTIPISTON_MC >= 2660
 using ll::memory_literals::operator""_sig;
 // FallingBlockActor::doNormalTick
 #define OPTIPISTON_FALLING_BLOCK_DO_NORMAL_TICK                                                                        \
@@ -519,6 +525,12 @@ LL_TYPE_INSTANCE_HOOK(
     void,
     ::ITickDelegate& tickDelegate
 ) {
+    auto const mode = core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed);
+    if (mode == core::FallingBlockMode::Off) {
+        if (gClearFallingRequested.exchange(false, std::memory_order_acq_rel)) resetFallingBlockSync();
+        origin(tickDelegate);
+        return;
+    }
     if (!this->mLevel) {
         origin(tickDelegate);
         return;
@@ -528,10 +540,17 @@ LL_TYPE_INSTANCE_HOOK(
         origin(tickDelegate);
         return;
     }
+    if (gClearFallingRequested.exchange(false, std::memory_order_acq_rel)) resetFallingBlockSync();
 
-    auto const sandMode = core::entitySettings().sandMode.load(std::memory_order_relaxed);
-    if (sandMode == core::SandSyncMode::Server && gLocalServerTicking.load(std::memory_order_acquire)
-        && !core::isPlaybackClockActive()) {
+    if (mode == core::FallingBlockMode::Server) {
+        if (isServerFallingBlockSyncActive(mode)) {
+            return;
+        }
+        origin(tickDelegate);
+        return;
+    }
+    if (mode != core::FallingBlockMode::Auto) {
+        origin(tickDelegate);
         return;
     }
 
@@ -541,19 +560,13 @@ LL_TYPE_INSTANCE_HOOK(
             std::lock_guard const guard(gFallingBlockMutex);
             if (gFallingBlocks.level == &level && (gFallingBlocks.lastClientTick || !gFallingBlocks.actors.empty())) {
                 gFallingBlocks.reset();
-                gFallingSteppedValid.store(false, std::memory_order_relaxed);
-            }
-            if (sandMode != core::SandSyncMode::Predict && gPredictFalling.level == &level
-                && (gPredictFalling.lastClientTick || !gPredictFalling.actors.empty())) {
-                gPredictFalling.reset();
+                gFallingSteppedValid.store(false, std::memory_order_release);
             }
         }
-        if (sandMode != core::SandSyncMode::Predict || this->mState != ::FallingBlockActor::State::Falling) {
-            if (sandMode == core::SandSyncMode::Predict) {
-                auto const            actorId = this->getOrCreateUniqueID().rawID;
-                std::lock_guard const guard(gFallingBlockMutex);
-                gPredictFalling.actors.erase(actorId);
-            }
+        if (this->mState != ::FallingBlockActor::State::Falling) {
+            auto const            actorId = this->getOrCreateUniqueID().rawID;
+            std::lock_guard const guard(gFallingBlockMutex);
+            gPredictFalling.actors.erase(actorId);
             origin(tickDelegate);
             return;
         }
@@ -589,6 +602,9 @@ LL_TYPE_INSTANCE_HOOK(
         origin(tickDelegate);
         auto                  postState = this->getEntityContext().tryGetComponent<::StateVectorComponent>();
         std::lock_guard const guard(gFallingBlockMutex);
+        if (core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed) != core::FallingBlockMode::Auto) {
+            return;
+        }
         if (this->mRemoved || !postState) {
             gPredictFalling.actors.erase(actorId);
             return;
@@ -614,7 +630,7 @@ LL_TYPE_INSTANCE_HOOK(
         if (gFallingBlocks.level != &level) {
             gFallingBlocks.reset();
             gFallingBlocks.level = &level;
-            gFallingSteppedValid.store(false, std::memory_order_relaxed);
+            gFallingSteppedValid.store(false, std::memory_order_release);
         }
 
         if (gFallingBlocks.lastClientTick != clientTick) {
@@ -630,10 +646,10 @@ LL_TYPE_INSTANCE_HOOK(
                 gFallingBlocks.lastVisualTick = sample.tick;
                 gFallingBlocks.stepsForTick   = 0;
             } else {
-                auto const delta               = sample.tick - gFallingBlocks.lastVisualTick;
-                auto const clamped             = static_cast<int>(std::clamp<int64_t>(delta, 0, 8));
-                gFallingBlocks.stepsForTick    = clamped;
-                gFallingBlocks.lastVisualTick += clamped;
+                auto const delta              = sample.tick - gFallingBlocks.lastVisualTick;
+                auto const clamped            = static_cast<int>(std::clamp<int64_t>(delta, 0, 8));
+                gFallingBlocks.stepsForTick   = clamped;
+                gFallingBlocks.lastVisualTick = sample.tick;
             }
             gFallingBlocks.lastClientTick = clientTick;
             gFallingSteppedVisualTick.store(gFallingBlocks.lastVisualTick, std::memory_order_relaxed);
@@ -677,6 +693,9 @@ LL_TYPE_INSTANCE_HOOK(
 
     if (auto postState = this->getEntityContext().tryGetComponent<::StateVectorComponent>()) {
         std::lock_guard const guard(gFallingBlockMutex);
+        if (core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed) != core::FallingBlockMode::Auto) {
+            return;
+        }
         if (this->mRemoved) {
             gFallingBlocks.actors.erase(actorId);
         } else {
@@ -697,20 +716,14 @@ LL_TYPE_INSTANCE_HOOK(
     ::Vec3,
     float a
 ) {
+    auto const mode = core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed);
+    if (mode == core::FallingBlockMode::Off) return origin(a);
     if (this->getEntityTypeId() == ::ActorType::FallingBlock && this->mLevel && this->getLevel().isClientSide()) {
-        if (core::entitySettings().sandMode.load(std::memory_order_relaxed) == core::SandSyncMode::Server
-            && gLocalServerTicking.load(std::memory_order_acquire) && !core::isPlaybackClockActive()) {
+        if (isServerFallingBlockSyncActive(mode)) {
             return origin(a);
         }
-        if (auto const sample = worldVisualClock(this->getLevel()); sample.partial) {
-            float alpha = *sample.partial;
-            // If WorldVisualClock already crossed to the next visual tick between 20 Hz client ticks, clamp at 1
-            // until doNormalTick steps mPosPrev/mPos so the falling block never snaps backwards.
-            if (gFallingSteppedValid.load(std::memory_order_acquire)
-                && sample.tick > gFallingSteppedVisualTick.load(std::memory_order_relaxed)) {
-                alpha = 1.0f;
-            }
-            return origin(alpha);
+        if (auto const alpha = fallingBlockVisualAlpha(this->getLevel(), a)) {
+            return origin(*alpha);
         }
     }
     return origin(a);
@@ -719,6 +732,7 @@ LL_TYPE_INSTANCE_HOOK(
 #pragma clang diagnostic pop
 #endif
 
+bool gParticleEmitHooked{false};
 bool gFallingTickHooked{false};
 bool gFallingInterpHooked{false};
 
@@ -855,6 +869,30 @@ std::optional<double> latestDetachedVisualTime() {
 
 bool isLocalServerTicking() noexcept { return gLocalServerTicking.load(std::memory_order_acquire); }
 
+std::optional<float> fallingBlockVisualAlpha(::Level const& level, float nativeAlpha) {
+    (void)nativeAlpha;
+    if (core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed) != core::FallingBlockMode::Auto) {
+        return std::nullopt;
+    }
+    auto const sample = worldVisualClock(level);
+    if (!sample.partial) return std::nullopt;
+    float alpha = *sample.partial;
+    // If WorldVisualClock already crossed to the next visual tick between 20 Hz client ticks, clamp at 1
+    // until doNormalTick steps mPosPrev/mPos so the falling block never snaps backwards.
+    if (gFallingSteppedValid.load(std::memory_order_acquire)
+        && gFallingSteppedVisualTick.load(std::memory_order_relaxed) < sample.tick) {
+        alpha = 1.0f;
+    }
+    return alpha;
+}
+
+void onWorldSpeedConfigChanged() {
+    if (core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed) != core::FallingBlockMode::Auto) {
+        gClearFallingRequested.store(true, std::memory_order_release);
+        resetFallingBlockSync();
+    }
+}
+
 bool hookWorldSpeed(bool enable) {
     auto& logger = ll::mod::NativeMod::current()->getLogger();
     if (enable) {
@@ -864,8 +902,11 @@ bool hookWorldSpeed(bool enable) {
             OptiPistonSimTimerHook::unhook();
             return false;
         }
-        if (OptiPistonParticleEmitHook::hook() != 0)
+        if (OptiPistonParticleEmitHook::hook() == 0) {
+            gParticleEmitHooked = true;
+        } else {
             logger.warn("Particle emitter hook unavailable; ambient particles may pile up at low speed");
+        }
         hookFallingBlocks(logger);
         if (!hookFmod()) logger.warn("FMOD exports unavailable; world speed will not change audio");
         listen();
@@ -878,7 +919,10 @@ bool hookWorldSpeed(bool enable) {
     core::worldSpeedSettings().applied.store(1.0f);
     unhookFmod();
     unhookFallingBlocks();
-    OptiPistonParticleEmitHook::unhook();
+    if (gParticleEmitHooked) {
+        OptiPistonParticleEmitHook::unhook();
+        gParticleEmitHooked = false;
+    }
     OptiPistonParticleHook::unhook();
     OptiPistonSimTimerHook::unhook();
     {

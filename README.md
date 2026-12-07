@@ -70,34 +70,41 @@ Download `OptiPiston-mc<line>-windows-x64.zip` for your line (for example `OptiP
 
 ## Commands
 
-| Command                                | Description                                                                  |
-| -------------------------------------- | ---------------------------------------------------------------------------- |
-| `/optipiston status`                   | Show piston animation state and requested/applied world speed.               |
-| `/optipiston piston on`                | Turn piston animation on.                                                    |
-| `/optipiston piston off`               | Turn piston animation off.                                                   |
-| `/optipiston piston duration <ticks>`  | Set the animation length, from `2` to `4` game ticks.                        |
-| `/optipiston piston redirect diagonal` | A block pushed again mid-push moves diagonally.                              |
-| `/optipiston piston redirect corner`   | Interrupt the unfinished push and start the new push immediately (default).  |
-| `/optipiston piston interrupt batch`   | In `Corner` mode, end the entire interrupted push as a whole (default).      |
-| `/optipiston piston interrupt block`   | In `Corner` mode, end only the re-pushed block's earlier animation.          |
-| `/optipiston piston lighting on`       | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX (default). |
-| `/optipiston piston lighting off`      | Leave a moving block's light to the game.                                    |
-| `/optipiston piston range <blocks>`    | Set the optimization range in blocks (`0`–`1024`, `0` for unlimited; default `128`). |
-| `/optipiston entity piston on`         | Smoothly push non-player entities and local players with pistons (default).  |
-| `/optipiston entity piston off`        | Leave entity piston pushing to the game.                                     |
-| `/optipiston entity speed on`          | Sync non-player entity motion with world speed changes (default).            |
-| `/optipiston entity speed off`         | Keep game default entity interpolation across world speed changes.           |
-| `/optipiston entity sand off`          | Leave falling block entities to the game.                                    |
-| `/optipiston entity sand predict`      | Predict falling block motion locally between server updates (default).       |
-| `/optipiston entity sand server`       | Synchronize falling block entities directly with server ticks.               |
-| `/optipiston speed <value>`            | Set world speed, from `0.01` to `100`.                                       |
-| `/optipiston speed next`               | Switch to the next world speed preset.                                       |
-| `/optipiston speed prev`               | Switch to the previous world speed preset.                                   |
-| `/optipiston speed reset`              | Return to normal speed (`1x`).                                               |
-| `/optipiston speed pause`              | Pause world simulation.                                                     |
-| `/optipiston speed resume`             | Resume at the speed used before pausing.                                     |
+| Command                                   | Description                                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/optipiston status`                      | Show piston animation state, world speed status, and world speed options.                                  |
+| `/optipiston piston on`                   | Turn piston animation on (default).                                                                        |
+| `/optipiston piston off`                  | Turn piston animation off.                                                                                 |
+| `/optipiston piston duration <ticks>`     | Set the animation length, from `2` to `4` game ticks.                                                      |
+| `/optipiston piston repush batch`         | Interrupt an unfinished push as a whole when pushed again mid-push (default).                              |
+| `/optipiston piston repush block`         | Interrupt only the re-pushed block's earlier animation when pushed again mid-push.                         |
+| `/optipiston piston repush diagonal`      | A block pushed again mid-push moves diagonally.                                                            |
+| `/optipiston piston lighting on`          | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX (default).   |
+| `/optipiston piston lighting off`         | Leave a moving block's light to the game.                                                                  |
+| `/optipiston piston range <blocks>`       | Set the optimization range in blocks (`0`–`1024`, `0` for unlimited; default `128`).                       |
+| `/optipiston piston entities on`          | Smoothly push non-player entities and local players with pistons (default).                                |
+| `/optipiston piston entities off`         | Leave entity piston pushing to the game.                                                                   |
+| `/optipiston speed <value>`               | Set runtime world speed, from `0.01` to `100`.                                                             |
+| `/optipiston speed next`                  | Switch to the next world speed preset.                                                                     |
+| `/optipiston speed prev`                  | Switch to the previous world speed preset.                                                                 |
+| `/optipiston speed reset`                 | Return to normal speed (`1x`).                                                                             |
+| `/optipiston speed pause`                 | Pause world simulation.                                                                                    |
+| `/optipiston speed resume`                | Resume at the speed used before pausing.                                                                   |
+| `/optipiston speed player normal`         | Keep local player movement at normal speed when world speed changes or is paused (default).                |
+| `/optipiston speed player scaled`         | Scale local player movement together with world speed.                                                     |
+| `/optipiston speed entities on`           | Sync non-player entity interpolation when `keepPlayerSpeed` is enabled and world speed is not `1x` (default). |
+| `/optipiston speed entities off`          | Keep game default entity interpolation across world speed changes.                                         |
+| `/optipiston speed sand auto`             | Smooth local prediction at `1x` (and in remote worlds or Playback replays) and visual-clock sync under singleplayer world speed (default). |
+| `/optipiston speed sand server`           | Server-authoritative falling block sync in singleplayer local worlds (falls back to native handling remotely or in Playback replays). |
+| `/optipiston speed sand off`              | Leave falling block entities to the game.                                                                  |
+| `/optipiston speed audio on`              | Scale sound playback with world speed (default).                                                           |
+| `/optipiston speed audio off`             | Keep sound playback at normal speed.                                                                       |
+| `/optipiston speed particles on`          | Scale particles with world speed (default).                                                                |
+| `/optipiston speed particles off`         | Keep particle speed at normal speed.                                                                       |
 
-Piston settings are saved to the configuration file. With `Corner`, when a block is pushed again before its first push finishes, the earlier animation is interrupted so the new push starts immediately; `interruptMode` controls whether the entire interrupted push ends together (`Batch`, default) or only the re-pushed block's earlier animation ends (`Block`). World speed applies only in a local world with no other players connected and while no other mod drives the clock; `/optipiston status` shows the reason when it is not applied.
+All `piston` settings (`on`/`off`, `duration`, `repush`, `lighting`, `range`, `entities`) and world speed option settings (`speed player`, `speed entities`, `speed sand`, `speed audio`, `speed particles`) are saved to `config.json`. The active speed and pause commands (`speed <value>`, `speed next`, `speed prev`, `speed reset`, `speed pause`, `speed resume`) are runtime-only and reset to `1x` (unpaused) when joining or leaving a world or restarting.
+
+With `batch` or `block`, when a block is pushed again before its earlier push finishes, the earlier animation is interrupted so the new push starts immediately (`batch` ends the entire interrupted push as a whole; `block` ends only the re-pushed block's earlier animation). World speed applies only in a local world with no other players connected and while no other mod drives the clock; `/optipiston status` shows the reason when it is not applied.
 
 ## Configuration
 
@@ -106,49 +113,46 @@ The configuration lives at `mods/OptiPiston/config/config.json` and is kept acro
 ```json
 {
     "version": 1,
-    "locateName": "zh_CN",
     "piston": {
         "enabled": true,
-        "durationTicks": 4.0,
-        "redirectType": "Corner",
-        "interruptMode": "Batch",
-        "movingBlockLighting": true,
-        "range": 128
-    },
-    "entity": {
-        "pistonPush": true,
-        "worldSpeedSync": true,
-        "sandMode": "Predict"
+        "duration": 4.0,
+        "repush": "InterruptBatch",
+        "lighting": true,
+        "range": 128,
+        "pushEntities": true
     },
     "worldSpeed": {
         "presets": [0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0, 50.0, 100.0],
+        "keepPlayerSpeed": true,
+        "syncEntities": true,
+        "fallingBlocks": "Auto",
         "audio": true,
-        "particles": true,
-        "normalMovement": true
+        "particles": true
     },
     "command": {
         "enabled": true,
-        "command": "optipiston"
+        "name": "optipiston"
     }
 }
 ```
 
-| Key                          | Description                                                                                     |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- |
-| `piston.enabled`             | Turn piston animation on or off.                                                                |
-| `piston.durationTicks`       | Animation length in game ticks, from `2` to `4`.                                                |
-| `piston.redirectType`        | Behavior when a block is pushed again mid-push: `Diagonal` (blend diagonally) or `Corner` (interrupt earlier push and start the new push; default). |
-| `piston.interruptMode`       | How `Corner` mode interrupts an active push: `Batch` (end the entire interrupted push as a whole; default) or `Block` (end only the re-pushed block's earlier animation). |
-| `piston.movingBlockLighting` | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX.  |
-| `piston.range`               | Max distance from the player in blocks for piston animation fixes (`0` for unlimited, default `128`). |
-| `entity.pistonPush`          | Smoothly push entities alongside piston animations.                                             |
-| `entity.worldSpeedSync`      | Sync non-player entity interpolation with world speed changes.                                  |
-| `entity.sandMode`            | Falling block synchronization mode: `Off`, `Predict` (default), or `Server`.                    |
-| `worldSpeed.presets`         | Speeds cycled by `speed next` / `speed prev`.                  |
-| `worldSpeed.audio`           | Scale sound playback with world speed.                         |
-| `worldSpeed.particles`       | Scale particles with world speed.                              |
-| `worldSpeed.normalMovement`  | Keep local player movement at normal speed when world speed changes or is paused. Config-only; enabled by default. |
-| `command.command`            | Name of the client command.                                    |
+| Key                          | Description                                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `version`                    | Configuration schema version (currently `1`).                                                              |
+| `piston.enabled`             | Turn piston animation on or off.                                                                           |
+| `piston.duration`            | Animation length in game ticks, from `2` to `4`.                                                           |
+| `piston.repush`              | Behavior when a block is pushed again mid-push: `InterruptBatch` (interrupt the whole earlier push and start the new push; default), `InterruptBlock` (interrupt only the re-pushed block's earlier animation), or `Diagonal` (blend diagonally). |
+| `piston.lighting`            | Light a moving block like the block it carries across Simple, Fancy, Vibrant Visuals, and RTX.             |
+| `piston.range`               | Max distance from the player in blocks for piston animation fixes (`0` for unlimited, default `128`).      |
+| `piston.pushEntities`        | Smoothly push non-player entities and local players alongside piston animations.                           |
+| `worldSpeed.presets`         | Speeds cycled by `speed next` / `speed prev` (`1.0` is always kept).                                       |
+| `worldSpeed.keepPlayerSpeed` | Keep local player movement at normal speed when world speed changes or is paused.                          |
+| `worldSpeed.syncEntities`    | Applies when `keepPlayerSpeed` is enabled and world speed is not `1x`, syncing non-player entity interpolation with world speed (excluding falling blocks and the local player's vehicle). |
+| `worldSpeed.fallingBlocks`   | Falling block synchronization mode: `Auto` (default: smooth local prediction at `1x`, remote worlds, or Playback replays, and visual-clock sync under singleplayer world speed), `Server` (server-authoritative sync in singleplayer local worlds; falls back to native handling remotely or in Playback replays), or `Off` (leave falling blocks to the game). |
+| `worldSpeed.audio`           | Scale sound playback with world speed.                                                                     |
+| `worldSpeed.particles`       | Scale particles with world speed.                                                                        |
+| `command.enabled`            | Enable or disable registering the client command.                                                          |
+| `command.name`               | Name of the client command (default `optipiston`).                                                         |
 
 ## Compatibility
 
@@ -195,7 +199,7 @@ The package version is `optipiston_version` in `xmake.lua`; the mod manifest add
 
 - The lines reach the same steps through different entry points. Outside 26.20 the frame counter follows `LevelRenderer::renderLevel` and the arm's visual progress applies only while the arm is drawn; 26.10 intercepts both piston renderers where the game dispatches them. These paths may differ slightly at the start or end of a move.
 - Tested in local worlds and Playback replays; multiplayer servers are not yet verified.
-- World speed is singleplayer only and does not persist across restarts.
+- World speed is singleplayer-only; its options persist in `config.json`, while the active speed and pause state reset on world change or restart.
 
 [Open an issue](https://github.com/wo55555/OptiPiston/issues) with logs and version details to report a reproducible problem.
 

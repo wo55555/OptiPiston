@@ -39,7 +39,7 @@ std::string translate(char const* key) {
 void reportWorldSpeed(CommandOutput& output) {
     auto const& world = core::worldSpeedSettings();
     platform::refreshWorldSpeed();
-    if (world.paused.load()) output.success("optipiston.command.speed.pause"_tr());
+    if (world.paused.load()) output.success("optipiston.command.speed.pause"_tr(world.requested.load()));
     else output.success("optipiston.command.speed.set"_tr(world.requested.load()));
     if (auto const* blocker = platform::worldSpeedBlocker())
         output.error("optipiston.command.speed.blocked"_tr(translate(blocker)));
@@ -67,28 +67,25 @@ void setPistonEnabled(CommandOutput& output, bool enabled) {
     output.success("optipiston.command.piston.enabled"_tr(onOff(enabled)));
 }
 
-std::string redirectName(core::RedirectType type) {
-    return type == core::RedirectType::Corner ? "optipiston.command.redirect.corner"_tr()
-                                              : "optipiston.command.redirect.diagonal"_tr();
+std::string repushName(core::RepushMode mode) {
+    switch (mode) {
+    case core::RepushMode::InterruptBatch:
+        return "optipiston.command.repush.interruptBatch"_tr();
+    case core::RepushMode::InterruptBlock:
+        return "optipiston.command.repush.interruptBlock"_tr();
+    case core::RepushMode::Diagonal:
+        return "optipiston.command.repush.diagonal"_tr();
+    }
+    return "optipiston.command.repush.interruptBatch"_tr();
 }
 
-void setRedirectType(CommandOutput& output, core::RedirectType type) {
-    OptiPiston::getInstance().updateConfig([type](auto& config) { config.piston.redirectType = type; });
-    output.success("optipiston.command.piston.redirect"_tr(redirectName(type)));
+void setRepushMode(CommandOutput& output, core::RepushMode mode) {
+    OptiPiston::getInstance().updateConfig([mode](auto& config) { config.piston.repush = mode; });
+    output.success("optipiston.command.piston.repush"_tr(repushName(mode)));
 }
 
-std::string interruptModeName(core::InterruptMode mode) {
-    return mode == core::InterruptMode::Batch ? "optipiston.command.interrupt.batch"_tr()
-                                              : "optipiston.command.interrupt.block"_tr();
-}
-
-void setInterruptMode(CommandOutput& output, core::InterruptMode mode) {
-    OptiPiston::getInstance().updateConfig([mode](auto& config) { config.piston.interruptMode = mode; });
-    output.success("optipiston.command.piston.interrupt"_tr(interruptModeName(mode)));
-}
-
-void setMovingBlockLighting(CommandOutput& output, bool enabled) {
-    OptiPiston::getInstance().updateConfig([enabled](auto& config) { config.piston.movingBlockLighting = enabled; });
+void setPistonLighting(CommandOutput& output, bool enabled) {
+    OptiPiston::getInstance().updateConfig([enabled](auto& config) { config.piston.lighting = enabled; });
     output.success("optipiston.command.piston.lighting"_tr(onOff(enabled)));
 }
 
@@ -102,40 +99,53 @@ void setPistonRange(CommandOutput& output, int blocks) {
     output.success("optipiston.command.piston.range"_tr(rangeText(blocks)));
 }
 
-void setEntityPistonPush(CommandOutput& output, bool enabled) {
-    OptiPiston::getInstance().updateConfig([enabled](auto& config) {
-        if (!config.entity) config.entity.emplace();
-        config.entity->pistonPush = enabled;
-    });
-    output.success("optipiston.command.entity.piston"_tr(onOff(enabled)));
+void setPistonEntities(CommandOutput& output, bool enabled) {
+    OptiPiston::getInstance().updateConfig([enabled](auto& config) { config.piston.pushEntities = enabled; });
+    output.success("optipiston.command.piston.entities"_tr(onOff(enabled)));
 }
 
-void setEntityWorldSpeedSync(CommandOutput& output, bool enabled) {
-    OptiPiston::getInstance().updateConfig([enabled](auto& config) {
-        if (!config.entity) config.entity.emplace();
-        config.entity->worldSpeedSync = enabled;
-    });
-    output.success("optipiston.command.entity.speed"_tr(onOff(enabled)));
+std::string playerModeName(bool keepPlayerSpeed) {
+    return keepPlayerSpeed ? "optipiston.command.speed.playerNormal"_tr()
+                           : "optipiston.command.speed.playerScaled"_tr();
 }
 
-std::string sandModeName(core::SandSyncMode mode) {
+void setWorldSpeedKeepPlayerSpeed(CommandOutput& output, bool keepPlayerSpeed) {
+    OptiPiston::getInstance().updateConfig([keepPlayerSpeed](auto& config) {
+        config.worldSpeed.keepPlayerSpeed = keepPlayerSpeed;
+    });
+    output.success("optipiston.command.speed.player"_tr(playerModeName(keepPlayerSpeed)));
+}
+
+void setWorldSpeedSyncEntities(CommandOutput& output, bool enabled) {
+    OptiPiston::getInstance().updateConfig([enabled](auto& config) { config.worldSpeed.syncEntities = enabled; });
+    output.success("optipiston.command.speed.entities"_tr(onOff(enabled)));
+}
+
+std::string fallingBlockModeName(core::FallingBlockMode mode) {
     switch (mode) {
-    case core::SandSyncMode::Off:
-        return "optipiston.command.sand.off"_tr();
-    case core::SandSyncMode::Predict:
-        return "optipiston.command.sand.predict"_tr();
-    case core::SandSyncMode::Server:
-        return "optipiston.command.sand.server"_tr();
+    case core::FallingBlockMode::Auto:
+        return "optipiston.command.speed.sandAuto"_tr();
+    case core::FallingBlockMode::Server:
+        return "optipiston.command.speed.sandServer"_tr();
+    case core::FallingBlockMode::Off:
+        return "optipiston.command.speed.sandOff"_tr();
     }
-    return "optipiston.command.sand.predict"_tr();
+    return "optipiston.command.speed.sandAuto"_tr();
 }
 
-void setEntitySandMode(CommandOutput& output, core::SandSyncMode mode) {
-    OptiPiston::getInstance().updateConfig([mode](auto& config) {
-        if (!config.entity) config.entity.emplace();
-        config.entity->sandMode = mode;
-    });
-    output.success("optipiston.command.entity.sand"_tr(sandModeName(mode)));
+void setWorldSpeedFallingBlocks(CommandOutput& output, core::FallingBlockMode mode) {
+    OptiPiston::getInstance().updateConfig([mode](auto& config) { config.worldSpeed.fallingBlocks = mode; });
+    output.success("optipiston.command.speed.sand"_tr(fallingBlockModeName(mode)));
+}
+
+void setWorldSpeedAudio(CommandOutput& output, bool enabled) {
+    OptiPiston::getInstance().updateConfig([enabled](auto& config) { config.worldSpeed.audio = enabled; });
+    output.success("optipiston.command.speed.audio"_tr(onOff(enabled)));
+}
+
+void setWorldSpeedParticles(CommandOutput& output, bool enabled) {
+    OptiPiston::getInstance().updateConfig([enabled](auto& config) { config.worldSpeed.particles = enabled; });
+    output.success("optipiston.command.speed.particles"_tr(onOff(enabled)));
 }
 
 } // namespace
@@ -163,47 +173,32 @@ void registerCommands(std::string const& name) {
                 );
                 return;
             }
-            OptiPiston::getInstance().updateConfig([&](auto& config) { config.piston.durationTicks = params.ticks; });
+            OptiPiston::getInstance().updateConfig([&](auto& config) { config.piston.duration = params.ticks; });
             output.success("optipiston.command.piston.duration"_tr(params.ticks));
         });
+    command.overload().text("piston").text("repush").text("batch").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setRepushMode(output, core::RepushMode::InterruptBatch); }
+    );
+    command.overload().text("piston").text("repush").text("block").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setRepushMode(output, core::RepushMode::InterruptBlock); }
+    );
     command.overload()
         .text("piston")
-        .text("redirect")
+        .text("repush")
         .text("diagonal")
         .execute([](CommandOrigin const&, CommandOutput& output) {
-            setRedirectType(output, core::RedirectType::Diagonal);
-        });
-    command.overload()
-        .text("piston")
-        .text("redirect")
-        .text("corner")
-        .execute([](CommandOrigin const&, CommandOutput& output) {
-            setRedirectType(output, core::RedirectType::Corner);
-        });
-    command.overload()
-        .text("piston")
-        .text("interrupt")
-        .text("batch")
-        .execute([](CommandOrigin const&, CommandOutput& output) {
-            setInterruptMode(output, core::InterruptMode::Batch);
-        });
-    command.overload()
-        .text("piston")
-        .text("interrupt")
-        .text("block")
-        .execute([](CommandOrigin const&, CommandOutput& output) {
-            setInterruptMode(output, core::InterruptMode::Block);
+            setRepushMode(output, core::RepushMode::Diagonal);
         });
     command.overload()
         .text("piston")
         .text("lighting")
         .text("on")
-        .execute([](CommandOrigin const&, CommandOutput& output) { setMovingBlockLighting(output, true); });
+        .execute([](CommandOrigin const&, CommandOutput& output) { setPistonLighting(output, true); });
     command.overload()
         .text("piston")
         .text("lighting")
         .text("off")
-        .execute([](CommandOrigin const&, CommandOutput& output) { setMovingBlockLighting(output, false); });
+        .execute([](CommandOrigin const&, CommandOutput& output) { setPistonLighting(output, false); });
     command.overload<RangeParams>().text("piston").text("range").required("blocks").execute(
         [](CommandOrigin const&, CommandOutput& output, RangeParams const& params) {
             if (params.blocks < core::MinPistonRange || params.blocks > core::MaxPistonRange) {
@@ -213,32 +208,20 @@ void registerCommands(std::string const& name) {
             setPistonRange(output, params.blocks);
         }
     );
-
-    command.overload().text("entity").text("piston").text("on").execute(
-        [](CommandOrigin const&, CommandOutput& output) { setEntityPistonPush(output, true); }
-    );
-    command.overload().text("entity").text("piston").text("off").execute(
-        [](CommandOrigin const&, CommandOutput& output) { setEntityPistonPush(output, false); }
-    );
-    command.overload().text("entity").text("speed").text("on").execute([](CommandOrigin const&, CommandOutput& output) {
-        setEntityWorldSpeedSync(output, true);
-    });
-    command.overload().text("entity").text("speed").text("off").execute(
-        [](CommandOrigin const&, CommandOutput& output) { setEntityWorldSpeedSync(output, false); }
-    );
-    command.overload().text("entity").text("sand").text("off").execute([](CommandOrigin const&, CommandOutput& output) {
-        setEntitySandMode(output, core::SandSyncMode::Off);
-    });
-    command.overload().text("entity").text("sand").text("predict").execute(
-        [](CommandOrigin const&, CommandOutput& output) { setEntitySandMode(output, core::SandSyncMode::Predict); }
-    );
-    command.overload().text("entity").text("sand").text("server").execute(
-        [](CommandOrigin const&, CommandOutput& output) { setEntitySandMode(output, core::SandSyncMode::Server); }
-    );
+    command.overload()
+        .text("piston")
+        .text("entities")
+        .text("on")
+        .execute([](CommandOrigin const&, CommandOutput& output) { setPistonEntities(output, true); });
+    command.overload()
+        .text("piston")
+        .text("entities")
+        .text("off")
+        .execute([](CommandOrigin const&, CommandOutput& output) { setPistonEntities(output, false); });
 
     command.overload<SpeedParams>().text("speed").required("value").execute(
         [](CommandOrigin const&, CommandOutput& output, SpeedParams const& params) {
-            if (params.value < core::MinWorldSpeed || params.value > core::MaxWorldSpeed) {
+            if (!(params.value >= core::MinWorldSpeed && params.value <= core::MaxWorldSpeed)) {
                 output.error("optipiston.command.speed.range"_tr(core::MinWorldSpeed, core::MaxWorldSpeed));
                 return;
             }
@@ -247,6 +230,14 @@ void registerCommands(std::string const& name) {
     );
     command.overload().text("speed").text("reset").execute([](CommandOrigin const&, CommandOutput& output) {
         setWorldSpeed(output, 1.0f);
+    });
+    command.overload().text("speed").text("next").execute([](CommandOrigin const&, CommandOutput& output) {
+        auto const presets = OptiPiston::getInstance().getConfig().worldSpeed.presets;
+        setWorldSpeed(output, core::nextPreset(presets, core::worldSpeedSettings().requested.load()));
+    });
+    command.overload().text("speed").text("prev").execute([](CommandOrigin const&, CommandOutput& output) {
+        auto const presets = OptiPiston::getInstance().getConfig().worldSpeed.presets;
+        setWorldSpeed(output, core::previousPreset(presets, core::worldSpeedSettings().requested.load()));
     });
     command.overload().text("speed").text("pause").execute([](CommandOrigin const&, CommandOutput& output) {
         if (!allowWorldSpeed(output)) return;
@@ -258,43 +249,92 @@ void registerCommands(std::string const& name) {
         core::worldSpeedSettings().paused.store(false);
         reportWorldSpeed(output);
     });
-    command.overload().text("speed").text("next").execute([](CommandOrigin const&, CommandOutput& output) {
-        auto const presets = OptiPiston::getInstance().getConfig().worldSpeed.presets;
-        setWorldSpeed(output, core::nextPreset(presets, core::worldSpeedSettings().requested.load()));
+    command.overload().text("speed").text("player").text("normal").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setWorldSpeedKeepPlayerSpeed(output, true); }
+    );
+    command.overload().text("speed").text("player").text("scaled").execute(
+        [](CommandOrigin const&, CommandOutput& output) { setWorldSpeedKeepPlayerSpeed(output, false); }
+    );
+    command.overload()
+        .text("speed")
+        .text("entities")
+        .text("on")
+        .execute([](CommandOrigin const&, CommandOutput& output) { setWorldSpeedSyncEntities(output, true); });
+    command.overload()
+        .text("speed")
+        .text("entities")
+        .text("off")
+        .execute([](CommandOrigin const&, CommandOutput& output) { setWorldSpeedSyncEntities(output, false); });
+    command.overload().text("speed").text("sand").text("auto").execute([](CommandOrigin const&, CommandOutput& output) {
+        setWorldSpeedFallingBlocks(output, core::FallingBlockMode::Auto);
     });
-    command.overload().text("speed").text("prev").execute([](CommandOrigin const&, CommandOutput& output) {
-        auto const presets = OptiPiston::getInstance().getConfig().worldSpeed.presets;
-        setWorldSpeed(output, core::previousPreset(presets, core::worldSpeedSettings().requested.load()));
+    command.overload().text("speed").text("sand").text("server").execute([](CommandOrigin const&,
+                                                                            CommandOutput& output) {
+        setWorldSpeedFallingBlocks(output, core::FallingBlockMode::Server);
     });
+    command.overload().text("speed").text("sand").text("off").execute([](CommandOrigin const&, CommandOutput& output) {
+        setWorldSpeedFallingBlocks(output, core::FallingBlockMode::Off);
+    });
+    command.overload().text("speed").text("audio").text("on").execute([](CommandOrigin const&, CommandOutput& output) {
+        setWorldSpeedAudio(output, true);
+    });
+    command.overload().text("speed").text("audio").text("off").execute([](CommandOrigin const&, CommandOutput& output) {
+        setWorldSpeedAudio(output, false);
+    });
+    command.overload()
+        .text("speed")
+        .text("particles")
+        .text("on")
+        .execute([](CommandOrigin const&, CommandOutput& output) { setWorldSpeedParticles(output, true); });
+    command.overload()
+        .text("speed")
+        .text("particles")
+        .text("off")
+        .execute([](CommandOrigin const&, CommandOutput& output) { setWorldSpeedParticles(output, false); });
 
     command.overload().text("status").execute([](CommandOrigin const&, CommandOutput& output) {
         platform::refreshWorldSpeed();
         auto const& piston  = core::pistonSettings();
-        auto const& entity  = core::entitySettings();
         auto const& world   = core::worldSpeedSettings();
         auto const* blocker = platform::worldSpeedBlocker();
+        if (piston.enabled.load()) {
+            output.success(
+                "optipiston.command.status.piston"_tr(
+                    piston.duration.load(),
+                    repushName(piston.repush.load()),
+                    onOff(piston.lighting.load()),
+                    rangeText(piston.range.load()),
+                    onOff(piston.pushEntities.load())
+                )
+            );
+        } else {
+            output.success(
+                "optipiston.command.status.pistonInactive"_tr(
+                    piston.duration.load(),
+                    repushName(piston.repush.load()),
+                    onOff(piston.lighting.load()),
+                    rangeText(piston.range.load()),
+                    onOff(piston.pushEntities.load())
+                )
+            );
+        }
+        auto const stateText = blocker ? translate(blocker) : "optipiston.command.status.active"_tr();
+        if (world.paused.load()) {
+            output.success(
+                "optipiston.command.status.worldPaused"_tr(world.requested.load(), world.applied.load(), stateText)
+            );
+        } else {
+            output.success(
+                "optipiston.command.status.world"_tr(world.requested.load(), world.applied.load(), stateText)
+            );
+        }
         output.success(
-            "optipiston.command.status.piston"_tr(
-                onOff(piston.enabled.load()),
-                piston.durationTicks.load(),
-                redirectName(piston.redirectType.load()),
-                interruptModeName(piston.interruptMode.load()),
-                onOff(piston.movingBlockLighting.load()),
-                rangeText(piston.range.load())
-            )
-        );
-        output.success(
-            "optipiston.command.status.entity"_tr(
-                onOff(entity.pistonPush.load()),
-                onOff(entity.worldSpeedSync.load()),
-                sandModeName(entity.sandMode.load())
-            )
-        );
-        output.success(
-            "optipiston.command.status.world"_tr(
-                world.paused.load() ? 0.0f : world.requested.load(),
-                world.applied.load(),
-                blocker ? translate(blocker) : "optipiston.command.status.active"_tr()
+            "optipiston.command.status.worldOptions"_tr(
+                playerModeName(world.keepPlayerSpeed.load()),
+                onOff(world.syncEntities.load()),
+                fallingBlockModeName(world.fallingBlocks.load()),
+                onOff(world.audio.load()),
+                onOff(world.particles.load())
             )
         );
     });

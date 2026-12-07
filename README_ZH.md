@@ -70,34 +70,41 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 
 ## 命令
 
-| 命令                                   | 说明                                                   |
-| -------------------------------------- | ------------------------------------------------------ |
-| `/optipiston status`                   | 显示活塞动画状态，以及请求/实际世界速度。              |
-| `/optipiston piston on`                | 开启活塞动画。                                         |
-| `/optipiston piston off`               | 关闭活塞动画。                                         |
-| `/optipiston piston duration <ticks>`  | 设置动画时长，范围 `2` 到 `4` 游戏刻。                 |
-| `/optipiston piston redirect diagonal` | 推动中被再次推动的方块斜向移动。                       |
-| `/optipiston piston redirect corner`   | 打断未完成的旧推送并立即开始新的推动（默认）。         |
-| `/optipiston piston interrupt batch`   | 在 `Corner` 模式下，整批结束被打断的旧推送（默认）。   |
-| `/optipiston piston interrupt block`   | 在 `Corner` 模式下，仅结束被再次推动方块的旧动画。     |
-| `/optipiston piston lighting on`       | 移动中的方块按它搬运的方块计算光照，支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪（默认）。 |
-| `/optipiston piston lighting off`      | 移动中的方块光照交给游戏原生处理。                     |
-| `/optipiston piston range <blocks>`    | 设置活塞优化范围（`0`–`1024` 格，`0` 为不限，默认 `128`）。 |
-| `/optipiston entity piston on`         | 开启平滑活塞推动实体与玩家（默认）。                   |
-| `/optipiston entity piston off`        | 活塞推动实体交由游戏原生处理。                         |
-| `/optipiston entity speed on`          | 开启世界变速下的实体位置平滑同步（默认）。             |
-| `/optipiston entity speed off`         | 在世界变速下保持游戏原生实体插值。                     |
-| `/optipiston entity sand off`          | 下落方块实体交由游戏原生处理。                         |
-| `/optipiston entity sand predict`      | 在服务端更新之间对下落方块进行本地预测（默认）。       |
-| `/optipiston entity sand server`       | 直接按服务端刻同步下落方块实体。                       |
-| `/optipiston speed <value>`            | 设置世界速度，范围 `0.01` 到 `100`。                   |
-| `/optipiston speed next`               | 切换到下一个世界速度预设。                             |
-| `/optipiston speed prev`               | 切换到上一个世界速度预设。                             |
-| `/optipiston speed reset`              | 恢复正常速度（`1x`）。                                 |
-| `/optipiston speed pause`              | 暂停世界模拟。                                        |
-| `/optipiston speed resume`             | 恢复暂停前的速度。                                    |
+| 命令                                       | 说明                                                                                                     |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `/optipiston status`                       | 显示活塞动画状态、世界变速状态以及世界变速选项。                                                         |
+| `/optipiston piston on`                    | 开启活塞动画（默认）。                                                                                   |
+| `/optipiston piston off`                   | 关闭活塞动画。                                                                                           |
+| `/optipiston piston duration <ticks>`      | 设置动画时长，范围 `2` 到 `4` 游戏刻。                                                                   |
+| `/optipiston piston repush batch`          | 推动中被再次推动时，整批结束未完成的旧推送并立即开始新的推动（默认）。                                   |
+| `/optipiston piston repush block`          | 推动中被再次推动时，仅结束被再次推动方块的旧动画并立即开始新的推动。                                     |
+| `/optipiston piston repush diagonal`       | 推动中被再次推动的方块斜向移动。                                                                         |
+| `/optipiston piston lighting on`           | 移动中的方块按它搬运的方块计算光照，支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪（默认）。          |
+| `/optipiston piston lighting off`          | 移动中的方块光照交给游戏原生处理。                                                                       |
+| `/optipiston piston range <blocks>`        | 设置活塞优化范围（`0`–`1024` 格，`0` 为不限，默认 `128`）。                                              |
+| `/optipiston piston entities on`           | 开启平滑活塞推动非玩家实体与本地玩家（默认）。                                                           |
+| `/optipiston piston entities off`          | 活塞推动实体交由游戏原生处理。                                                                           |
+| `/optipiston speed <value>`                | 设置运行时世界速度，范围 `0.01` 到 `100`。                                                               |
+| `/optipiston speed next`                   | 切换到下一个世界速度预设。                                                                               |
+| `/optipiston speed prev`                   | 切换到上一个世界速度预设。                                                                               |
+| `/optipiston speed reset`                  | 恢复正常速度（`1x`）。                                                                                   |
+| `/optipiston speed pause`                  | 暂停世界模拟。                                                                                           |
+| `/optipiston speed resume`                 | 恢复暂停前的速度。                                                                                       |
+| `/optipiston speed player normal`          | 世界变速或暂停时保持本地玩家的正常移动速度（默认）。                                                     |
+| `/optipiston speed player scaled`          | 本地玩家移动速度随世界速度一起缩放。                                                                     |
+| `/optipiston speed entities on`            | 当开启 `keepPlayerSpeed` 且世界速度不为 `1x` 时，同步非玩家实体的平滑插值（默认）。                      |
+| `/optipiston speed entities off`           | 在世界变速下保持游戏原生实体插值。                                                                       |
+| `/optipiston speed sand auto`              | 在 `1x`（以及联机或 Playback 回放）下使用平滑本地预测，在单人世界变速下与视觉时钟同步（默认）。       |
+| `/optipiston speed sand server`            | 在单人本地世界中使用服务端权威下落方块同步（联机或 Playback 回放时回退为原生处理）。                   |
+| `/optipiston speed sand off`               | 下落方块实体交由游戏原生处理。                                                                           |
+| `/optipiston speed audio on`               | 声音播放随世界速度缩放（默认）。                                                                         |
+| `/optipiston speed audio off`              | 声音保持正常播放速度。                                                                                   |
+| `/optipiston speed particles on`           | 粒子随世界速度缩放（默认）。                                                                             |
+| `/optipiston speed particles off`          | 粒子保持正常速度。                                                                                       |
 
-活塞相关设置会写入配置文件。选择 `Corner` 时，方块在第一次推动结束前被再次推动，会直接打断旧动画并立即开始新的推动；`interruptMode` 控制是整批结束被打断的旧推送（`Batch`，默认），还是仅结束被再次推动方块的旧动画（`Block`）。世界变速仅在本地世界、没有其他玩家连接且没有其他模组驱动时钟时生效；未生效时 `/optipiston status` 会显示原因。
+所有 `piston` 设置（`on`/`off`、`duration`、`repush`、`lighting`、`range`、`entities`）以及世界变速选项（`speed player`、`speed entities`、`speed sand`、`speed audio`、`speed particles`）都会写入 `config.json`。用于控制当前倍速与暂停的命令（`speed <value>`、`speed next`、`speed prev`、`speed reset`、`speed pause`、`speed resume`）仅在运行时生效，在进入或退出世界以及重启后会重置为 `1x`（未暂停）。
+
+使用 `batch` 或 `block` 时，方块在第一次推动结束前被再次推动，会打断旧动画并立即开始新的推动（`batch` 会整批结束被打断的旧推送，`block` 仅结束被再次推动方块的旧动画）。世界变速仅在本地世界、没有其他玩家连接且没有其他模组驱动时钟时生效；未生效时 `/optipiston status` 会显示原因。
 
 ## 配置
 
@@ -106,49 +113,46 @@ lip install github.com/wo55555/OptiPiston#client_mc26_20@<version>
 ```json
 {
     "version": 1,
-    "locateName": "zh_CN",
     "piston": {
         "enabled": true,
-        "durationTicks": 4.0,
-        "redirectType": "Corner",
-        "interruptMode": "Batch",
-        "movingBlockLighting": true,
-        "range": 128
-    },
-    "entity": {
-        "pistonPush": true,
-        "worldSpeedSync": true,
-        "sandMode": "Predict"
+        "duration": 4.0,
+        "repush": "InterruptBatch",
+        "lighting": true,
+        "range": 128,
+        "pushEntities": true
     },
     "worldSpeed": {
         "presets": [0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0, 50.0, 100.0],
+        "keepPlayerSpeed": true,
+        "syncEntities": true,
+        "fallingBlocks": "Auto",
         "audio": true,
-        "particles": true,
-        "normalMovement": true
+        "particles": true
     },
     "command": {
         "enabled": true,
-        "command": "optipiston"
+        "name": "optipiston"
     }
 }
 ```
 
-| 键                           | 说明                                                                                     |
-| ---------------------------- | ---------------------------------------------------------------------------------------- |
-| `piston.enabled`             | 开启或关闭活塞动画。                                                                     |
-| `piston.durationTicks`       | 动画时长（游戏刻），范围 `2` 到 `4`。                                                    |
-| `piston.redirectType`        | 推动中被再次推动时的行为：`Diagonal`（斜向混合）或 `Corner`（打断旧推动并开始新推动，默认）。 |
-| `piston.interruptMode`       | `Corner` 模式下打断旧推动的方式：`Batch`（整批替换，默认）或 `Block`（单块替换）。       |
-| `piston.movingBlockLighting` | 移动中的方块按它搬运的方块计算光照（支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪）。 |
-| `piston.range`               | 活塞动画修复的最大距离（格，`0` 为不限，默认 `128`）。 |
-| `entity.pistonPush`          | 使实体随平滑活塞动画一起平滑推动。                     |
-| `entity.worldSpeedSync`      | 在世界变速时同步非玩家实体的平滑插值。                 |
-| `entity.sandMode`            | 下落方块同步模式：`Off`、`Predict`（默认）或 `Server`。 |
-| `worldSpeed.presets`         | `speed next` / `speed prev` 循环的速度。               |
-| `worldSpeed.audio`           | 声音播放随世界速度缩放。                               |
-| `worldSpeed.particles`       | 粒子随世界速度缩放。                                   |
-| `worldSpeed.normalMovement`  | 世界暂停或变速时保持本地玩家的正常移动速度，默认开启，仅通过配置文件设置。 |
-| `command.command`            | 客户端命令名。                                         |
+| 键                           | 说明                                                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `version`                    | 配置文件结构版本号（当前为 `1`）。                                                                       |
+| `piston.enabled`             | 开启或关闭活塞动画。                                                                                     |
+| `piston.duration`            | 动画时长（游戏刻），范围 `2` 到 `4`。                                                                    |
+| `piston.repush`              | 推动中被再次推动时的行为：`InterruptBatch`（整批打断旧推动并开始新推动，默认）、`InterruptBlock`（仅打断被再次推动方块的旧动画）或 `Diagonal`（斜向混合）。 |
+| `piston.lighting`            | 移动中的方块按它搬运的方块计算光照（支持简洁、高品质、Vibrant Visuals 与 RTX 光线追踪）。              |
+| `piston.range`               | 活塞动画修复的最大距离（格，`0` 为不限，默认 `128`）。                                                   |
+| `piston.pushEntities`        | 使非玩家实体与本地玩家随平滑活塞动画一起平滑推动。                                                       |
+| `worldSpeed.presets`         | `speed next` / `speed prev` 循环的速度（始终保留 `1.0`）。                                               |
+| `worldSpeed.keepPlayerSpeed` | 世界暂停或变速时保持本地玩家的正常移动速度。                                                             |
+| `worldSpeed.syncEntities`    | 在开启 `keepPlayerSpeed` 且世界速度不为 `1x` 时生效，使非玩家实体的平滑插值随世界速度同步（不含下落方块及本地玩家所乘骑的载具）。 |
+| `worldSpeed.fallingBlocks`   | 下落方块同步模式：`Auto`（默认：`1x`、联机或 Playback 回放时使用平滑本地预测，单人世界变速时与视觉时钟同步）、`Server`（单人本地世界使用服务端权威同步，联机或 Playback 回放时回退为原生处理）或 `Off`（交由游戏原生处理）。 |
+| `worldSpeed.audio`           | 声音播放随世界速度缩放。                                                                                 |
+| `worldSpeed.particles`       | 粒子随世界速度缩放。                                                                                     |
+| `command.enabled`            | 是否注册客户端命令。                                                                                     |
+| `command.name`               | 客户端命令名（默认 `optipiston`）。                                                                      |
 
 ## 兼容性
 
@@ -195,7 +199,7 @@ xmake run optipiston-tests
 
 - 各版本线通过不同的入口完成相同的步骤。在 26.20 以外的版本上，帧计数跟随 `LevelRenderer::renderLevel`，活塞臂的视觉进度只在绘制期间生效；26.10 在游戏分发渲染的位置拦截两个活塞渲染器。这些路径在移动开始或结束时可能有细微差异。
 - 已在本地世界和 Playback 回放中测试；多人服务器尚未验证。
-- 世界变速仅限单人，重启后不保留。
+- 世界变速仅限单人世界；变速选项会保存在 `config.json` 中，而当前倍速与暂停状态在切换世界或重启后会重置。
 
 如需报告可复现问题，请附带日志和版本信息[创建 Issue](https://github.com/wo55555/OptiPiston/issues)。
 

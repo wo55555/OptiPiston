@@ -8,14 +8,14 @@ namespace optipiston::core {
 
 namespace {
 
-constexpr size_t  kMaxLegsPerActor    = 4;
-constexpr float   kMinDeltaLenSq      = 1e-8f;
-constexpr float   kMaxDeltaLenSq      = 16.0f;
-constexpr int64_t kMaxStrokeTickGap   = 2;
-constexpr int64_t kMaxBindVisualGap   = 2;
-constexpr double  kMaxUnboundWaitVis  = 2.0;
-constexpr int64_t kMaxUnboundWaitTick = 3;
-constexpr int64_t kMaxLegAgeTicks     = 60;
+constexpr size_t  kMaxLegsPerActor   = 4;
+constexpr float   kMinDeltaLenSq     = 1e-8f;
+constexpr float   kMaxDeltaLenSq     = 16.0f;
+constexpr int64_t kMaxStrokeTickGap  = 2;
+constexpr int64_t kMaxBindVisualGap  = 2;
+constexpr double  kMaxUnboundWaitVis = 2.0;
+constexpr double  kMaxLegAgeVisual   = 60.0;
+constexpr int64_t kMaxLegAgeTicks    = 60;
 
 constexpr size_t  kMaxTrackedSpeedActors    = 2048;
 constexpr int64_t kMaxClientObserveAgeTicks = 40;
@@ -42,12 +42,22 @@ Vec3f sub(Vec3f const& a, Vec3f const& b) noexcept { return {a.x - b.x, a.y - b.
 
 Vec3f scale(Vec3f const& v, float s) noexcept { return {v.x * s, v.y * s, v.z * s}; }
 
+float dot(Vec3f const& a, Vec3f const& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
 Vec3f lerp(Vec3f const& a, Vec3f const& b, float t) noexcept {
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
 }
 
-bool isLegStale(int64_t nativeTick, int64_t lastPushNativeTick) noexcept {
-    return nativeTick > lastPushNativeTick + kMaxLegAgeTicks || lastPushNativeTick > nativeTick + kMaxLegAgeTicks;
+bool isLegStaleVisual(
+    double  visualTime,
+    int64_t recordVisualTick,
+    int64_t nativeTick,
+    int64_t lastPushNativeTick
+) noexcept {
+    if (!std::isfinite(visualTime)) return true;
+    if (std::fabs(visualTime - static_cast<double>(recordVisualTick)) > kMaxLegAgeVisual) return true;
+    // Guard against backward native tick jumps (world/level switch) without pruning slow-mo legs.
+    return lastPushNativeTick > nativeTick + kMaxLegAgeTicks;
 }
 
 } // namespace
@@ -83,6 +93,8 @@ void EntityPushTracker::recordPush(
         }
 
         if (!firstHalf && !leg.gotSecondHalf) {
+            // Avoid merging an opposite-direction stroke from the same piston.
+            if (leg.gotFirstHalf && dot(leg.firstHalfDelta, actualDelta) <= 0.0f) continue;
             leg.prevNativePush     = leg.currNativePush;
             leg.secondHalfDelta    = add(leg.secondHalfDelta, actualDelta);
             leg.currNativePush     = add(leg.currNativePush, actualDelta);
@@ -142,7 +154,7 @@ Vec3f EntityPushTracker::visualOffset(
 
         if (!leg.hasSegment) {
             if (visualTime > static_cast<double>(leg.recordVisualTick) + kMaxUnboundWaitVis
-                || nativeTick > leg.lastPushNativeTick + kMaxUnboundWaitTick
+                || visualTime + kMaxLegAgeVisual < static_cast<double>(leg.recordVisualTick)
                 || leg.lastPushNativeTick > nativeTick + kMaxLegAgeTicks) {
                 it = legs.erase(it);
                 continue;
@@ -151,7 +163,7 @@ Vec3f EntityPushTracker::visualOffset(
             continue;
         }
 
-        if (isLegStale(nativeTick, leg.lastPushNativeTick)) {
+        if (isLegStaleVisual(visualTime, leg.recordVisualTick, nativeTick, leg.lastPushNativeTick)) {
             it = legs.erase(it);
             continue;
         }
@@ -177,7 +189,9 @@ Vec3f EntityPushTracker::visualOffset(
                 leg.secondHalfDelta.x * leg.secondHalfDelta.x + leg.secondHalfDelta.y * leg.secondHalfDelta.y
                 + leg.secondHalfDelta.z * leg.secondHalfDelta.z
             );
-            float const uContact = std::clamp(1.0f - len, 0.0f, 0.5f);
+            // For pushes up to ~1 block, contact occurs at u = 1 - len along the 1-block stroke.
+            // For larger deltas (e.g. bounce launches > 1.05 blocks), keep contact at the second-half start (0.5).
+            float const uContact = len > 1.05f ? 0.5f : std::clamp(1.0f - len, 0.0f, 0.99f);
             float const spanU    = 1.0f - uContact;
             float const s = (u <= uContact || spanU <= 1e-5f) ? 0.0f : std::clamp((u - uContact) / spanU, 0.0f, 1.0f);
             smoothPush    = scale(leg.secondHalfDelta, s);
@@ -203,11 +217,11 @@ Vec3f EntityPushTracker::visualOffset(
     return totalOffset;
 }
 
-void EntityPushTracker::prune(int64_t nativeTick) {
+void EntityPushTracker::prune(int64_t currentVisualTick) {
     for (auto actorIt = mActors.begin(); actorIt != mActors.end();) {
         auto& legs = actorIt->second;
         for (auto it = legs.begin(); it != legs.end();) {
-            if (isLegStale(nativeTick, it->lastPushNativeTick)) {
+            if (std::abs(currentVisualTick - it->recordVisualTick) > kMaxLegAgeTicks) {
                 it = legs.erase(it);
             } else {
                 ++it;
@@ -225,21 +239,34 @@ void EntityPushTracker::clear() { mActors.clear(); }
 
 bool EntityPushTracker::empty() const noexcept { return mActors.empty(); }
 
-void EntitySpeedTracker::observeClient(int64_t actorId, Vec3f const& fallbackPos, int64_t clientTick) {
+void EntitySpeedTracker::observeClient(
+    int64_t      actorId,
+    Vec3f const& fallbackPos,
+    int64_t      clientTick,
+    bool         fallingBlock
+) {
     auto it = mActors.find(actorId);
     if (it != mActors.end()) {
         it->second.lastClientTick = clientTick;
+        if (fallingBlock) it->second.fallingBlock = true;
         return;
     }
-    if (mActors.size() >= kMaxTrackedSpeedActors || !isFiniteVec3(fallbackPos)) return;
+    if (!isFiniteVec3(fallbackPos)) return;
+    if (mActors.size() >= kMaxTrackedSpeedActors) {
+        auto oldest = std::min_element(mActors.begin(), mActors.end(), [](auto const& a, auto const& b) {
+            return a.second.lastClientTick < b.second.lastClientTick;
+        });
+        if (oldest != mActors.end()) mActors.erase(oldest);
+    }
     Entry entry{};
     entry.fallbackPos     = fallbackPos;
     entry.lastClientTick  = clientTick;
     entry.hasServerSample = false;
+    entry.fallingBlock    = fallingBlock;
     mActors.emplace(actorId, entry);
 }
 
-std::vector<int64_t> EntitySpeedTracker::activeObservedIds(int64_t latestClientTick) {
+std::vector<int64_t> EntitySpeedTracker::activeObservedIds(int64_t latestClientTick, bool fallingOnly) {
     std::vector<int64_t> ids;
     ids.reserve(mActors.size());
     for (auto it = mActors.begin(); it != mActors.end();) {
@@ -248,7 +275,9 @@ std::vector<int64_t> EntitySpeedTracker::activeObservedIds(int64_t latestClientT
             || last > latestClientTick + kMaxClientObserveAgeTicks) {
             it = mActors.erase(it);
         } else {
-            ids.push_back(it->first);
+            if (!fallingOnly || it->second.fallingBlock) {
+                ids.push_back(it->first);
+            }
             ++it;
         }
     }
@@ -315,6 +344,16 @@ EntitySpeedTracker::samplePosition(int64_t actorId, double visualTime, bool paus
                            ? std::clamp(static_cast<float>((visualTime - entry.tickStartVisualTime) / dur), 0.0f, 1.0f)
                            : 1.0f;
     return EntitySpeedResult{lerp(entry.prevPos, entry.currPos, alpha), entry.serverTick, alpha};
+}
+
+void EntitySpeedTracker::clearNonFalling() {
+    for (auto it = mActors.begin(); it != mActors.end();) {
+        if (!it->second.fallingBlock) {
+            it = mActors.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void EntitySpeedTracker::clear() { mActors.clear(); }

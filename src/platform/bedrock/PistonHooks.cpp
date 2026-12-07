@@ -152,7 +152,7 @@ using ll::memory_literals::operator""_sig;
 std::atomic_bool gInstalled{false};
 
 bool smoothPistonRenderEnabled() { return core::pistonSettings().enabled.load(std::memory_order_relaxed); }
-bool movingBlockLightingEnabled() { return core::pistonSettings().movingBlockLighting.load(std::memory_order_relaxed); }
+bool movingBlockLightingEnabled() { return core::pistonSettings().lighting.load(std::memory_order_relaxed); }
 
 struct PlayerOrigin {
     std::atomic_bool    valid{false};
@@ -2272,7 +2272,7 @@ void probeArmLightSample(
                 state,
                 piston.mProgress,
                 piston.mLastProgress,
-                core::pistonSettings().durationTicks.load(),
+                core::pistonSettings().duration.load(),
                 self.x,
                 self.y,
                 self.z,
@@ -4742,11 +4742,8 @@ void startAction(
         auto const   tick     = startTick.value_or(now);
         float const  to       = extending ? 1.0f : 0.0f;
         auto const&  settings = core::pistonSettings();
-        auto const   redirect = settings.redirectType.load(std::memory_order_relaxed);
-        PistonVisual visual{
-            gNextAction++,
-            core::makeSegment(tick, 1.0f - to, to, settings.durationTicks.load())
-        };
+        auto const   repush   = settings.repush.load(std::memory_order_relaxed);
+        PistonVisual visual{gNextAction++, core::makeSegment(tick, 1.0f - to, to, settings.duration.load())};
         visual.extending = extending;
         // The sweep that keeps the tick current is skipped while nothing is animating.
         gLastTick.store(now, std::memory_order_relaxed);
@@ -4764,9 +4761,9 @@ void startAction(
             // A piston cannot start the same direction twice, so this is a resent packet, not a new action.
             if (running && old.current.to == to) return;
             bool const nonOverlappingTail = static_cast<double>(tick) >= core::segmentVisualEnd(old.current);
-            // In Diagonal mode always blend; in Corner mode still preserve a non-overlapping tail
+            // In Diagonal mode always blend; in interrupt modes still preserve a non-overlapping tail
             // so a normal 4gt extend-retract cycle finishes cleanly without snapping at T+4.
-            if (running && (redirect == core::RedirectType::Diagonal || nonOverlappingTail)) {
+            if (running && (repush == core::RepushMode::Diagonal || nonOverlappingTail)) {
                 visual.previous = old.current;
             }
             endActionLocked(old.action);
@@ -5201,11 +5198,11 @@ void commitProxyLocked(NewProxy& made, Graveyard& drop) {
     OPTIPISTON_PROBE_DO(rec.probeStartFrame = made.startFrame;)
     rec.visual             = liveAct->second;
     rec.wrapped = std::move(made.wrapped);
-    bool pure   = !made.placed;
-    auto const& settings   = core::pistonSettings();
-    bool const  cornerMode = settings.redirectType.load(std::memory_order_relaxed) == core::RedirectType::Corner;
-    bool const  batchReplace =
-        cornerMode && settings.interruptMode.load(std::memory_order_relaxed) == core::InterruptMode::Batch;
+    bool                    pure         = !made.placed;
+    auto const&             settings     = core::pistonSettings();
+    auto const              repush       = settings.repush.load(std::memory_order_relaxed);
+    bool const              cornerMode   = repush != core::RepushMode::Diagonal;
+    bool const              batchReplace = repush == core::RepushMode::InterruptBatch;
     std::optional<uint64_t> interruptedAction;
     // The block now leaves its source cell; an older cell still playing its tail hands it over.
     auto const       dir = made.visual.extending ? 1 : -1;

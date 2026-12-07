@@ -6734,13 +6734,15 @@ struct OptiPistonPromoteHook {
     static int hook() {
         auto* tail = static_cast<std::byte*>(OPTIPISTON_PROMOTE_TAIL_SIG.resolve(true));
         if (!tail) return -1;
-        target = tail - kTailOffset;
-        return ll::memory::hook(
-            target,
+        auto* const candidate = tail - kTailOffset;
+        int const   status    = ll::memory::hook(
+            candidate,
             reinterpret_cast<ll::memory::FuncPtr>(&detour),
             &origin,
             ll::memory::HookPriority::Normal
         );
+        target = (status == 0) ? candidate : nullptr;
+        return status;
     }
 
     static bool unhook() {

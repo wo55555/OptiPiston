@@ -37,11 +37,7 @@
 #include "mc/world/level/Tick.h"
 #include "mc/world/level/block/actor/PistonBlockActor.h"
 
-#if __has_include(<playback_sdk.hpp>)
 #include <playback_sdk.hpp>
-#else
-#include "../../../third_party/playback-sdk/playback_sdk.hpp"
-#endif
 
 #include <atomic>
 #include <cmath>
@@ -390,7 +386,7 @@ LL_TYPE_INSTANCE_HOOK(
         if (!gPushTracker.empty()) gHasActivePushes.store(true, std::memory_order_relaxed);
     } else {
         double const svTime     = *serverVisualTime;
-        auto const   visualTick = static_cast<int64_t>(std::floor(svTime));
+        auto const   visualTick = static_cast<int64_t>(std::floor(svTime)) + 1;
 
         std::lock_guard const guard(gServerPushMutex);
         auto const*           level = &entity.getLevel();
@@ -470,14 +466,13 @@ LL_TYPE_INSTANCE_HOOK(
     bool const  serverSand = isFallingBlock && fallingMode == core::FallingBlockMode::Server && isLocalServerTicking()
                          && !core::isPlaybackClockActive();
     auto const detachedTime      = latestDetachedVisualTime();
-    bool const isDetachedGeneral = detachedTime.has_value() && !this->isPlayer() && !isFallingBlock;
+    bool const isDetachedGeneral = detachedTime.has_value() && world.syncEntities.load(std::memory_order_relaxed)
+                                && !this->isPlayer() && !isFallingBlock;
 
     if (isDetachedGeneral || serverSand) {
         int64_t const actorId        = this->getOrCreateUniqueID().rawID;
-        bool const    isLocalVehicle = actorId == gLocalPlayerVehicleId.load(std::memory_order_relaxed);
-        if (isDetachedGeneral && !isLocalVehicle && !world.syncEntities.load(std::memory_order_relaxed)) {
-            return pos;
-        }
+        auto const    vehicleId      = gLocalPlayerVehicleId.load(std::memory_order_relaxed);
+        bool const    isLocalVehicle = vehicleId != 0 && actorId == vehicleId;
         if (serverSand || !isLocalVehicle) {
             auto clock = pistonVisualClock();
             if (!clock && serverSand) clock = worldVisualClock(this->getLevel());
@@ -756,7 +751,7 @@ void listen() {
                 svTime = gLatestEntityVisualTime.load(std::memory_order_relaxed);
             }
             if (svTime) {
-                auto const            serverVisualTick = static_cast<int64_t>(std::floor(*svTime));
+                auto const            serverVisualTick = static_cast<int64_t>(std::floor(*svTime)) + 1;
                 std::lock_guard const guard(gServerPushMutex);
                 if (gServerPushLevel != &level || (gHasLastServerVisualTime && *svTime + 2.0 < gLastServerVisualTime)) {
                     gServerPushTracker.clear();
@@ -811,9 +806,15 @@ void onEntityMovementConfigChanged() {
             clearSpeedState();
             clearServerPushState();
         }
-    } else if (fallingMode != core::FallingBlockMode::Server && !latestDetachedVisualTime().has_value()) {
-        clearSpeedState();
-        clearServerPushState();
+    } else if (fallingMode != core::FallingBlockMode::Server) {
+        if (!latestDetachedVisualTime().has_value()) {
+            clearSpeedState();
+            clearServerPushState();
+        } else {
+            std::lock_guard const guard(gSpeedMutex);
+            gSpeedTracker.clearFalling();
+            if (gSpeedTracker.empty()) gSpeedSyncActive.store(false, std::memory_order_relaxed);
+        }
     }
 }
 

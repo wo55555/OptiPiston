@@ -102,13 +102,18 @@ bool OptiPiston::load() {
     auto& logger = getSelf().getLogger();
     {
         std::lock_guard const guard(impl->mConfigMutex);
+        auto const            configPath = getSelf().getConfigDir() / "config.json";
         try {
             auto config = impl->mConfig;
-            if (!ll::config::loadConfig(config, getSelf().getConfigDir() / "config.json"))
+            if (!ll::config::loadConfig(config, configPath))
                 logger.warn("OptiPiston configuration required migration; the original file was preserved");
             impl->mConfig = std::move(config);
         } catch (std::exception const& error) {
-            logger.error("Unable to load OptiPiston configuration; using defaults: {}", error.what());
+            impl->mConfig = configuration::Config{};
+            sanitize(impl->mConfig);
+            logger.warn("Incompatible OptiPiston configuration; resetting config.json to defaults: {}", error.what());
+            if (!ll::config::saveConfig(impl->mConfig, configPath))
+                logger.warn("Unable to write default OptiPiston configuration");
         }
         sanitize(impl->mConfig);
         applyConfig();

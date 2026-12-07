@@ -22,7 +22,7 @@ enum class FallingBlockMode : uint8_t {
     Off     // leave falling blocks completely untouched
 };
 
-// Values the render and tick hooks read; written by commands and the external API.
+// Values the render and tick hooks read; written by config loading and commands.
 struct PistonSettings {
     std::atomic_bool        enabled{true};
     std::atomic<float>      duration{4.0f};

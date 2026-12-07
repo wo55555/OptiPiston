@@ -356,6 +356,16 @@ void EntitySpeedTracker::clearNonFalling() {
     }
 }
 
+void EntitySpeedTracker::clearFalling() {
+    for (auto it = mActors.begin(); it != mActors.end();) {
+        if (it->second.fallingBlock) {
+            it = mActors.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void EntitySpeedTracker::clear() { mActors.clear(); }
 
 bool EntitySpeedTracker::empty() const noexcept { return mActors.empty(); }

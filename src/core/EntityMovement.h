@@ -98,6 +98,7 @@ public:
     [[nodiscard]] std::optional<EntitySpeedResult>
                        samplePosition(int64_t actorId, double visualTime, bool paused) const;
     void               clearNonFalling();
+    void               clearFalling();
     void               clear();
     [[nodiscard]] bool empty() const noexcept;
 

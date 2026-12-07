@@ -975,6 +975,39 @@ TEST_CASE("EntitySpeedTracker isolates falling blocks, clears non-falling, and e
         CHECK(fallingFallback->pos.x == doctest::Approx(4.0f));
     }
 
+    SUBCASE("clearFalling removes falling blocks while preserving non-falling actors and samples") {
+        EntitySpeedTracker tracker;
+
+        tracker.observeClient(10, {1.0f, 64.0f, 0.0f}, 100, false);
+        tracker.observeClient(20, {2.0f, 64.0f, 0.0f}, 100, true);
+        tracker.observeClient(30, {3.0f, 64.0f, 0.0f}, 100);
+        tracker.observeClient(40, {4.0f, 64.0f, 0.0f}, 100, true);
+
+        tracker.recordServerSample(10, {1.5f, 64.0f, 0.0f}, {1.0f, 64.0f, 0.0f}, 50, 10.0);
+        tracker.recordServerSample(20, {2.0f, 63.0f, 0.0f}, {2.0f, 64.0f, 0.0f}, 50, 10.0);
+
+        tracker.clearFalling();
+
+        auto afterClear = tracker.activeObservedIds(100, false);
+        std::sort(afterClear.begin(), afterClear.end());
+        CHECK(afterClear == std::vector<int64_t>{10, 30});
+        CHECK(tracker.activeObservedIds(100, true).empty());
+
+        CHECK_FALSE(tracker.samplePosition(20, 10.5, false).has_value());
+        CHECK_FALSE(tracker.samplePosition(40, 10.5, true).has_value());
+
+        auto const actorSample = tracker.samplePosition(10, 10.5, false);
+        REQUIRE(actorSample.has_value());
+        CHECK(actorSample->serverTick == 50);
+        CHECK(actorSample->alpha == doctest::Approx(0.5f));
+        CHECK(actorSample->pos.x == doctest::Approx(1.25f));
+        CHECK(actorSample->pos.y == doctest::Approx(64.0f));
+
+        auto const actorFallback = tracker.samplePosition(30, 10.5, true);
+        REQUIRE(actorFallback.has_value());
+        CHECK(actorFallback->pos.x == doctest::Approx(3.0f));
+    }
+
     SUBCASE("evicts oldest clientTick entry at 2048 capacity instead of dropping new actors") {
         EntitySpeedTracker tracker;
         for (int64_t id = 1; id <= 2048; ++id) {

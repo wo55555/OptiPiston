@@ -127,12 +127,12 @@ void creditLocalMovement(::Timer const* timer, float speed) {
     });
 }
 
-std::optional<float> updateVisualClock(bool detached, float alpha, double delta = 0.0) {
+void updateVisualClock(bool detached, float alpha, double delta = 0.0) {
     auto  client = ll::service::getClientInstance();
     auto* player = client ? client->getLocalPlayer() : nullptr;
     if (!player) {
         gVisualClockDetached.store(false, std::memory_order_release);
-        return std::nullopt;
+        return;
     }
     auto const&           level = player->getLevel();
     auto const            tick  = static_cast<int64_t>(level.getCurrentTick().tickID);
@@ -141,7 +141,7 @@ std::optional<float> updateVisualClock(bool detached, float alpha, double delta 
         gVisualClock = {};
         gVisualLevel = &level;
     }
-    auto const held = gVisualClock.advance(tick, detached, alpha, delta);
+    gVisualClock.advance(tick, detached, alpha, delta);
     if (detached) {
         auto const sample = gVisualClock.sample(tick);
         if (sample.partial) {
@@ -153,7 +153,6 @@ std::optional<float> updateVisualClock(bool detached, float alpha, double delta 
     } else {
         gVisualClockDetached.store(false, std::memory_order_release);
     }
-    return held;
 }
 
 // Logs which timers get scaled; one line per timer.
@@ -339,13 +338,9 @@ LL_TYPE_INSTANCE_HOOK(
     bool const  allowMovement = client && world.keepPlayerSpeed.load(std::memory_order_relaxed);
     bool const  detached      = client && (speed == 0.0f || (speed != 1.0f && allowMovement));
     float const beforeAlpha   = mAlpha;
-    if (client && !detached) {
-        if (auto const held = updateVisualClock(false, beforeAlpha)) {
-            mPassedTime = *held;
-            mAlpha      = *held;
-        }
-    }
-    bool scaled = false;
+    if (client && !detached) updateVisualClock(false, beforeAlpha);
+    bool scaled             = false;
+    bool restoringClientSim = false;
     {
         std::lock_guard const guard(gTimerMutex);
         auto const            it = gScaledTimers.find(this);
@@ -361,20 +356,31 @@ LL_TYPE_INSTANCE_HOOK(
                 mTimeScale = entry.written;
             }
         } else if (it != gScaledTimers.end()) {
-            mTimeScale = it->second.base;
+            restoringClientSim = client;
+            mTimeScale         = it->second.base;
             gScaledTimers.erase(it);
         }
         scaled = gScaledTimers.contains(this);
     }
     if (speed != 1.0f) logTimerOnce(this, scaled);
+    // The real timer advances next, so start both timers from the same phase on restoration.
+    if (restoringClientSim) {
+        if (auto mc = ll::service::getMinecraft(true)) {
+            auto const& real = static_cast<::Timer const&>(mc->mRealTimer);
+            mPassedTime      = real.mPassedTime;
+            mAlpha           = real.mAlpha;
+        }
+    }
     origin(OPTIPISTON_TIMER_ARGS);
-    if (!client && world.keepPlayerSpeed.load(std::memory_order_relaxed)
-        && gGuestPlayers.load(std::memory_order_relaxed) == 0)
+    if (!world.keepPlayerSpeed.load(std::memory_order_relaxed)) {
+        gDrainMovementBacklog.store(false, std::memory_order_relaxed);
+    } else if (!client && gGuestPlayers.load(std::memory_order_relaxed) == 0) {
         creditLocalMovement(this, speed);
+    }
     if (detached) {
         auto const delta = static_cast<double>(static_cast<float>(mLastTimestep)) * static_cast<float>(mTimeScale)
                          * static_cast<float>(mTicksPerSecond) * speed;
-        (void)updateVisualClock(true, beforeAlpha, std::max(delta, 0.0));
+        updateVisualClock(true, beforeAlpha, std::max(delta, 0.0));
     }
 }
 

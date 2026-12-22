@@ -2,6 +2,8 @@
 
 #include <playback_sdk.hpp>
 
+#include <algorithm>
+
 namespace optipiston::core {
 
 std::optional<ClockSample> samplePlaybackClock() noexcept {
@@ -19,7 +21,7 @@ bool isPlaybackClockActive() noexcept {
     return state && (state->isReplaying() || state->isExporting());
 }
 
-std::optional<float> WorldVisualClock::advance(int64_t tick, bool detached, float alpha, double delta) noexcept {
+void WorldVisualClock::advance(int64_t tick, bool detached, float alpha, double delta) noexcept {
     if (detached) {
         if (!mTick) {
             mTick    = tick - mOffset;
@@ -30,11 +32,12 @@ std::optional<float> WorldVisualClock::advance(int64_t tick, bool detached, floa
         *mTick           += whole;
         mPartial         -= static_cast<double>(whole);
     } else if (mTick) {
-        mOffset = tick - *mTick;
+        // Rejoin the native phase at the first visual tick that does not move time backwards.
+        double const  clampedAlpha = std::clamp(static_cast<double>(alpha), 0.0, 1.0);
+        int64_t const carry        = mPartial > clampedAlpha ? 1 : 0;
+        mOffset                    = tick - *mTick - carry;
         mTick.reset();
-        return static_cast<float>(mPartial);
     }
-    return std::nullopt;
 }
 
 ClockSample WorldVisualClock::sample(int64_t tick) const noexcept {

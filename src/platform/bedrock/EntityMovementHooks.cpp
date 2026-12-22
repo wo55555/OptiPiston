@@ -627,9 +627,10 @@ void listen() {
             gReplayChannelSeen.store(false, std::memory_order_relaxed);
         }
 
-        auto const clock = pistonVisualClock();
+        auto const fallingMode = core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed);
+        auto const clock       = pistonVisualClock();
         if (clock) {
-            if (clock->partial.has_value() || clock->external) {
+            if (clock->partial.has_value() || clock->external || fallingMode == core::FallingBlockMode::Server) {
                 updateLatestEntityVisualTime(core::visualTime(clock->tick, clock->partial.value_or(0.0f)));
             }
 
@@ -640,7 +641,6 @@ void listen() {
             }
         }
 
-        auto const fallingMode = core::worldSpeedSettings().fallingBlocks.load(std::memory_order_relaxed);
         if (!latestDetachedVisualTime().has_value()) {
             if (fallingMode == core::FallingBlockMode::Server) {
                 if (gSpeedSyncActive.load(std::memory_order_relaxed)) {

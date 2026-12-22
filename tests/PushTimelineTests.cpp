@@ -520,3 +520,33 @@ TEST_CASE("interruptVisual is a no-op outside Animating") {
     CHECK(done.state() == PushState::Done);
     checkUnchanged(done.segment(), doneSeg);
 }
+
+TEST_CASE("interrupting a landed actor cell and requesting remesh enters landing immediately") {
+    Scene scene(100, 4.0f, true);
+    scene.runUntilTick(101);
+    scene.land();
+    REQUIRE(scene.timeline.state() == PushState::Animating);
+    REQUIRE(scene.timeline.landed());
+    REQUIRE(scene.timeline.meshSuppressed());
+    REQUIRE_FALSE(scene.timeline.wantsActorSeen());
+
+    scene.timeline.interruptVisual(scene.tick);
+    scene.segment = scene.timeline.segment();
+    bool const requested = scene.timeline.remeshRequested(scene.time);
+    CHECK(requested);
+    scene.requestRemesh(requested);
+
+    // No 1-tick stall in Animating: mesh unsuppresses and actor handover begins on the same frame.
+    CHECK(scene.timeline.state() == PushState::Landing);
+    CHECK(scene.timeline.wantsActorSeen());
+    CHECK_FALSE(scene.timeline.meshSuppressed());
+    CHECK(scene.timeline.awaitingMesh());
+
+    scene.actorFrom = scene.frame + 6;
+    scene.runUntilTick(110);
+    CHECK(scene.timeline.state() == PushState::Done);
+    CHECK(scene.timeline.handoverEnd() == HandoverEnd::ActorSeen);
+    CHECK(scene.timeline.drawer(scene.frame) == PushDrawer::Mesh);
+    CHECK(scene.zeroFrames == 0);
+    CHECK(scene.mismatches == 0);
+}

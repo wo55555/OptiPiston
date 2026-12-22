@@ -223,6 +223,10 @@ std::string_view wrappedName(::MovingBlockActor const& moving) {
 #endif
 }
 
+bool isPistonBaseName(std::string_view name) noexcept {
+    return name.find("piston") != std::string_view::npos && name.find("arm_collision") == std::string_view::npos;
+}
+
 bool wrappedAir(::MovingBlockActor const& moving) {
 #if OPTIPISTON_MC == 2620
     return moving.getWrappedBlock().isAir();
@@ -4770,8 +4774,13 @@ void startAction(
         }
         // This piston's body may still be arriving from a push; its arm must follow that motion until it ends.
         if (auto const body = gCells.find(pistonPos); body != gCells.end() && !body->second.timeline.superseded()) {
+            if (body->second.wrapped && isPistonBaseName(*body->second.wrapped)) {
+                body->second.timeline.blockLanded();
+                syncCellLocked(pistonPos, body->second, false);
+            }
             auto const bodyState = body->second.timeline.state();
-            if (bodyState == PushState::Animating || bodyState == PushState::Landing) {
+            if ((bodyState == PushState::Animating || bodyState == PushState::Landing)
+                && (body->second.visual.segment.length > 0.0 || !body->second.carried.empty())) {
                 visual.bodyCarryAction = body->second.action;
                 visual.bodyCarry       = pushPathOf(body->second, body->second.corner);
             }
@@ -5109,15 +5118,21 @@ NewProxy buildProxy(::MovingBlockActor& moving, SnapshotPlan const& plan) {
 
 // Caller holds gAnimMutex. A piston pushed mid-motion carries its arm's motion along to the new cell.
 void moveArmLocked(::BlockPos const& from, ::BlockPos const& to, std::string const& wrapped) {
-    if (wrapped.find("piston") == std::string::npos || wrapped.find("arm_collision") != std::string::npos) return;
+    if (!isPistonBaseName(wrapped)) return;
     auto const src = gPistonVisuals.find(from);
     if (src == gPistonVisuals.end() || src->second.vacated) return;
     auto const tick = visualClockTick().value_or(0);
-    if (!core::segmentRunning(src->second.current, tick)
-        && !(src->second.previous && core::segmentRunning(*src->second.previous, tick)))
-        return;
-    // A piston still leaving the target cell keeps its own entry; a vacated one is replaced.
-    if (auto const dst = gPistonVisuals.find(to); dst != gPistonVisuals.end() && !dst->second.vacated) return;
+    bool const currentActive =
+        src->second.current.length > 0.0 && core::segmentRunning(src->second.current, tick);
+    bool const previousActive =
+        src->second.previous && src->second.previous->length > 0.0 && core::segmentRunning(*src->second.previous, tick);
+    if (!currentActive && !previousActive) return;
+    // A piston still leaving the target cell keeps its own entry; a vacated or expired one is replaced.
+    if (auto const dst = gPistonVisuals.find(to); dst != gPistonVisuals.end() && !dst->second.vacated) {
+        bool const dstActive = core::segmentRunning(dst->second.current, tick)
+                            || (dst->second.previous && core::segmentRunning(*dst->second.previous, tick));
+        if (dstActive) return;
+    }
     PistonVisual moved = src->second;
     moved.attached.reset();
     moved.scanUntil       = 0;
@@ -5169,6 +5184,11 @@ void interruptActionLocked(uint64_t interruptedAction, int64_t cutTick) {
         cell.carried.clear();
         cell.corner = false;
         cell.timeline.interruptVisual(cutTick);
+        if (cell.timeline.landed()
+            && cell.timeline.remeshRequested(gLastVisualTime.load(std::memory_order_relaxed))) {
+            gPendingRemesh.push_back(pos);
+            gPendingWatch.store(true, std::memory_order_relaxed);
+        }
         syncCellLocked(pos, cell, true);
         changed = true;
     }
@@ -5241,6 +5261,11 @@ void commitProxyLocked(NewProxy& made, Graveyard& drop) {
             }
             pure = false;
             old->second.timeline.supersededBy(made.action);
+            if (auto const pv = gPistonVisuals.find(source);
+                pv != gPistonVisuals.end() && !pv->second.vacated && pv->second.bodyCarryAction == old->second.action) {
+                pv->second.bodyCarry.clear();
+                pv->second.bodyCarryAction = 0;
+            }
             takeProxy(old->second, drop);
             syncCellLocked(source, old->second, true);
         } else if (auto const tail = gReplacedTails.find(source);
@@ -5271,7 +5296,6 @@ void commitProxyLocked(NewProxy& made, Graveyard& drop) {
     }
     // Corner mode only carries non-overlapping tails (delay == 0), and Diagonal never retimes corners.
     rec.corner = false;
-    if (source != made.pistonPos && rec.wrapped) moveArmLocked(source, made.cell, *rec.wrapped);
     if (auto const replaced = gCells.find(made.cell); replaced != gCells.end()) {
         pure = false;
         auto const replacedState = replaced->second.timeline.state();
@@ -5295,6 +5319,7 @@ void commitProxyLocked(NewProxy& made, Graveyard& drop) {
         gCells.erase(replaced);
     }
     if (batchReplace && interruptedAction) interruptActionLocked(*interruptedAction, startTick);
+    if (source != made.pistonPos && rec.wrapped) moveArmLocked(source, made.cell, *rec.wrapped);
     auto timelineVisual = rec.visual.segment;
     if (rec.corner) {
         auto const path  = pushPathOf(rec, true);
@@ -5957,9 +5982,9 @@ LL_TYPE_INSTANCE_HOOK(
 // The renderer reads the progress fields directly here, so the visual value is lent to them.
 class ProgressOverride {
 public:
-    ProgressOverride(::BlockActor& entity, float alpha) {
+    ProgressOverride(::BlockActor& entity, ::BlockPos const& armPos, float alpha) {
         if (entity.mType != ::BlockActorType::PistonArm || !animationActive()) return;
-        auto const visual = visualArmProgress(entity.mPosition.get(), alpha);
+        auto const visual = visualArmProgress(armPos, alpha);
         if (!visual) return;
         mPiston                = static_cast<::PistonBlockActor*>(&entity);
         mProgress              = mPiston->mProgress;
@@ -6032,11 +6057,11 @@ void drawArm(
     // Same-cell pistons cannot see each other in the chunk, so one head per cell is elected every rendered frame.
     bool const isArm = entity.mType == ::BlockActorType::PistonArm;
     // Drawn by a MovingBlock carrying it; a replay can leave that cell as air instead of moving_block.
-    bool const nested = tRenderDepth > 0;
+    bool const       nested = tRenderDepth > 0;
+    ::BlockPos const armPos = (nested && tCarrier) ? tCarrier->mPosition.get() : entity.mPosition.get();
     // Keep tracked pistons active until their short visual ends even if the player steps outside range mid-push.
     bool const enabled =
-        smoothPistonRenderEnabled()
-        && (nested || inPistonRange(entity.mPosition.get()) || (isArm && isTrackedPiston(entity.mPosition.get())));
+        smoothPistonRenderEnabled() && (nested || inPistonRange(armPos) || (isArm && isTrackedPiston(armPos)));
     if (!enabled) {
         OPTIPISTON_PROBE_DO(perf.pause();)
         draw();
@@ -6055,7 +6080,7 @@ void drawArm(
     auto const* const self = nested && tCarrier ? tCarrier : &entity;
     if (enabled && isArm) {
         auto const round = gFrame.load(std::memory_order_relaxed);
-        auto&      owner = headTableFor(round).owners[entity.mPosition.get()];
+        auto&      owner = headTableFor(round).owners[armPos];
         if (owner.round != round || owner.actor == nullptr || owner.actor == self) {
             owner = {round, self, &entity, isCargo};
         } else {
@@ -6078,8 +6103,8 @@ void drawArm(
 
     OPTIPISTON_PROBE_DO(
         if (enabled && isArm) {
-            probeArmCall(entity.mPosition.get(), isCargo);
-            if (skipZombieHead) probeArmSkipped(entity.mPosition.get());
+            probeArmCall(armPos, isCargo);
+            if (skipZombieHead) probeArmSkipped(armPos);
         } if (skipZombieHead)++ tArmTally.skipped;
         split.skip();
     )
@@ -6090,7 +6115,7 @@ void drawArm(
     RenderScope const scope;
     OPTIPISTON_PROBE_DO(split.stage(ArmStage::Note);)
 #if OPTIPISTON_MC != 2620
-    ProgressOverride const progress(entity, renderContext.mFrameAlpha);
+    ProgressOverride const progress(entity, armPos, renderContext.mFrameAlpha);
 #endif
     OPTIPISTON_PROBE_DO(split.stage(ArmStage::Progress);)
     std::optional<::Vec3> bodyOffset;
@@ -6105,7 +6130,7 @@ void drawArm(
     ArmLightFixScope const lightFix(entity, renderSource, armAnimating);
     OPTIPISTON_PROBE_DO(perf.pause();)
     if (!bodyOffset || (bodyOffset->x == 0.0f && bodyOffset->y == 0.0f && bodyOffset->z == 0.0f)) {
-        OPTIPISTON_PROBE_DO(if (enabled && isArm) probeArmDrawn(entity.mPosition.get(), position, nested);)
+        OPTIPISTON_PROBE_DO(if (enabled && isArm) probeArmDrawn(armPos, position, nested);)
         OPTIPISTON_PROBE_DO(
             if (enabled && isArm) probeArmLightSample(entity, renderSource, position, bodyOffset, false, isCargo, nested);
         )
@@ -6118,7 +6143,7 @@ void drawArm(
     position.x       += bodyOffset->x;
     position.y       += bodyOffset->y;
     position.z       += bodyOffset->z;
-    OPTIPISTON_PROBE_DO(if (enabled && isArm) probeArmDrawn(entity.mPosition.get(), position, nested);)
+    OPTIPISTON_PROBE_DO(if (enabled && isArm) probeArmDrawn(armPos, position, nested);)
     OPTIPISTON_PROBE_DO(
         if (enabled && isArm) probeArmLightSample(entity, renderSource, position, bodyOffset, true, isCargo, nested);
     )
@@ -6189,7 +6214,7 @@ void drawMoving(::BaseActorRenderContext&, ::BlockSource& source, ::BlockActor& 
     bool const detached = source.getBlockEntity(entity.mPosition) != &entity;
 
     // A piston body never hands its block on, so detachment means a fresh instance; retiring it made it vanish.
-    bool const isPistonBody = wrappedName(*movingPtr).find("piston") != std::string::npos;
+    bool const isPistonBody = isPistonBaseName(wrappedName(*movingPtr));
 
     if (coversNothing || isPistonBody) {
         // Leave it to vanilla: nothing to hold on screen, nothing to hide.
@@ -6972,7 +6997,8 @@ LL_TYPE_INSTANCE_HOOK(
     float a
 ) {
     if (tRenderDepth > 0 && animationActive()) {
-        if (auto const visual = visualArmProgress(mPosition.get(), a)) return *visual;
+        ::BlockPos const armPos = tCarrier ? tCarrier->mPosition.get() : mPosition.get();
+        if (auto const visual = visualArmProgress(armPos, a)) return *visual;
     }
     return origin(a);
 }

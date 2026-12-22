@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
+> Prerelease for every Minecraft line (26.10, 26.20, 26.30, 26.40, 26.50, 26.60). Install the variant for your line, for example `lip install github.com/wo55555/OptiPiston#client_mc26_60@0.5.1`. Configuration and commands are unchanged from `0.5.0`. Existing `config.json` files and `playback-sdk` integration remain compatible. All six lines built and passed unit tests. The fixes were verified in game on 26.50 and 26.60.
+
+### Fixed
+
+- Fixed high-frequency visual jitter during player movement after changing singleplayer world speed and returning to `1x`, most noticeable while flying in Creative mode. The client simulation timer now stays in sync with the real timer without resetting its fractional phase.
+- Fixed an issue where the game kept draining the movement backlog after switching from fixed player speed in slow motion to scaled player movement. Also fixed the visual clock stalling in `Server` falling-block mode after returning to `1x`.
+- Fixed ghosting, detached piston arms, and other visual glitches when a second push interrupts a moving block in `InterruptBatch` or `InterruptBlock` mode. Nested piston arms now follow their carrier block.
+
 ## [0.5.0] - 2026-12-07
 
 > Prerelease for every Minecraft line (26.10, 26.20, 26.30, 26.40, 26.50, 26.60). Install the variant for your line, for example `lip install github.com/wo55555/OptiPiston#client_mc26_60@0.5.0`. This release includes a breaking configuration and command update (incompatible pre-0.5.0 `config.json` files are automatically reset to defaults on load) and migrates from the removed C API v1 to built-in `playback-sdk` integration. All six lines have been built, passed unit tests, and been verified in game, including Playback recording and export.
@@ -200,7 +210,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Singleplayer world speed with optional audio and particle scaling.
 - `/optipiston` client command and a C API for Playback's replay clock.
 
-[Unreleased]: https://github.com/wo55555/OptiPiston/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/wo55555/OptiPiston/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/wo55555/OptiPiston/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wo55555/OptiPiston/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/wo55555/OptiPiston/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/wo55555/OptiPiston/compare/v0.3.2...v0.4.0
